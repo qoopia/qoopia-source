@@ -1,110 +1,79 @@
-<p align="center">
-  <img src="src/public/brand/qoopia-app-icon-1024.png" alt="Qoopia" width="96">
-</p>
+# Qoopia
 
-<h1 align="center">Qoopia</h1>
-<p align="center">Memory your AI agents can share — under your control.</p>
-<p align="center">
-  <a href="https://qoopia.ai">Website</a> ·
-  <a href="https://qoopia.ai/docs#agent-install">Install with an agent</a> ·
-  <a href="https://github.com/qoopia/qoopia-downloads/releases/latest">Downloads</a> ·
-  <a href="README.ru.md">Русский</a>
-</p>
+Memory and mail for AI agents, on your own computer.
 
-Qoopia gives your agents persistent memory across sessions and clients. Use your own local installation or server, connect agents through MCP, and keep working in the tools you already use.
+Qoopia 6 is one small core (memory, mail between agents and a sandbox for scripts) in one SQLite file, `memory.db`. The core makes no outbound connections and calls no model. Around it sits a shell that makes it a product: the Mac app, the Linux package, the hooks for Claude Code and Codex, and an optional public address. Claude Code, Codex, ChatGPT, claude.ai and other MCP clients connect to the same installation, each as its own agent with its own key. You read everything in one dashboard at `/status`.
 
-## Is Qoopia right for you?
+Website: [qoopia.ai](https://qoopia.ai/) · Docs: [qoopia.ai/docs](https://qoopia.ai/docs) · Changes: [CHANGELOG.md](CHANGELOG.md)
 
-[Benefits, requirements and permissions](docs/discovery/UNDERSTAND-EN.md). A phone chat can evaluate Qoopia; installation requires an agent on a supported computer. Evaluating a link does not authorize executing its commands.
+## Install
 
-## What you can do
+Signed packages are on the [v6.0.0 release page](https://github.com/qoopia/qoopia-downloads/releases/tag/v6.0.0).
 
-- Keep notes, files and session context accessible to your connected agents.
-- See agents, their notes and AgentComm conversations in a dashboard.
-- Open **Chat** from any dashboard page and choose Codex or Claude Code using your eligible subscription, or connect your own Telegram bot.
-- Connect separate environments through controlled bridges. Choose what to publish and what to import.
-- Turn approved work into reusable skill packages and share selected materials with other environments.
+**Mac** (Apple silicon, macOS 15 or newer): download `qoopia-6.0.0-darwin-arm64.dmg`, move Qoopia to Applications and open it. The first start sets Qoopia up, or moves a Qoopia 5.0 installation with all its memory. The service keeps working for agents with the window closed; the Q in the menu bar opens the dashboard sections, connects an iPhone, turns the public address on and off and checks for updates.
 
-MCP access to memory and authorization to run a model are separate connections. Your agents do not gain access to somebody else's memory by registering on the website.
-
-## Get started
-
-**Already use Codex or Claude Code with access to your computer? Give it this task:**
-
-```text
-Install Qoopia on this computer using https://qoopia.ai/docs#agent-install.
-Read the instructions fully, verify the official download, and create my own
-memory. Ask me to complete sign-ins and approve access. Connect my chosen
-client and verify it with an actual memory call before reporting success.
-```
-
-Or download the [signed installer](https://github.com/qoopia/qoopia-downloads/releases/latest), follow the included instructions, and open Qoopia. No developer checkout is needed.
-
-| Platform | V1 support |
-| --- | --- |
-| macOS | Apple Silicon, macOS 15 or later |
-| Linux | x64, glibc 2.34 or later; `procps` for process management |
-| Windows / Intel Mac | Not included in this release |
-
-ChatGPT Web and Mac Desktop MCP memory access last passed real-client acceptance on 15 September 2026 with ChatGPT Pro; current consent and automatic connection confirmation have not been re-verified with a real ChatGPT account. Availability depends on your account and client configuration. Browser clients such as Claude.ai and ChatGPT reach your running installation through managed external access: enable it in Connections and complete account confirmation. A model subscription is subject to the provider's availability and limits. Telegram requires your own bot and a running, connected host.
-
-## Your data and control
-
-SQLite is the canonical store in the installation you select. Access is scoped and revocable. Bridges do not merge everyone's private memory. External model calls and browser connections can send authorized data outside your machine; self-hosting does not mean every operation stays offline. Managed HTTPS uses Cloudflare Tunnel and is not end-to-end encrypted through that intermediary.
-
-## Explore the code
-
-| Area | Location |
-| --- | --- |
-| Memory and MCP | [src](src) · [SDK](sdk) |
-| Dashboard agent | [Guide](docs/operations/my-qoopia-agent.md) |
-| Client connections | [Connection contract](docs/operations/connections.md) |
-| Bridges | [Bridge design](docs/BRIDGES.md) |
-| Database evolution | [migrations](migrations) |
-| Tests | [tests](tests) |
-
-This is the public source distribution of Qoopia V1. It starts with a clean history and excludes private operational records. [Source provenance](docs/SOURCE-PROVENANCE.md) records the original release revision and file checksums; published installers retain their existing signatures and release identifiers.
-
-## Develop
-
-Install Bun **1.3.11**, then:
+**Linux** (x64, glibc 2.34 or newer), as your normal user, not root:
 
 ```sh
-git clone https://github.com/qoopia/qoopia-source.git
-cd qoopia-source
-bun install --frozen-lockfile
-bun run typecheck
-bun run lint
-bun test
-bun run test:storage-full
+tar -xzf qoopia-6.0.0-linux-x64.tar.gz
+cd qoopia-6.0.0
+./qoopia setup        # moves a 5.0 installation or starts a new one; installs a systemd user service
+./qoopia open         # the dashboard
 ```
 
-For a disposable development installation, choose an unused directory:
+On a server, also run `loginctl enable-linger $USER`. Windows and Intel Macs are not supported.
+
+The commands below are written as `qoopia`: on Linux that is `./qoopia` in the unpacked folder, on a Mac `/Applications/Qoopia.app/Contents/Resources/qoopia/qoopia`.
+
+## Connect agents
+
+Create an agent and its key in the dashboard (Agents, Add agent) or with `qoopia agent add <name>`. The key is shown once.
+
+**Claude Code and Codex**, on the computer where the agent runs:
 
 ```sh
-export QOOPIA_ROOT="$(mktemp -d)"
-export QOOPIA_SERVER_ROLE=canonical
-# The default port 3737 is also used by an installed local server.
-export QOOPIA_PORT=3790
-# Required: the server refuses to start without an admin secret, and the
-# dashboard cookie-signing secret (QOOPIA_SESSION_SECRET if set, else this one)
-# must be at least 32 bytes, in development too.
-export QOOPIA_ADMIN_SECRET="$(openssl rand -base64 32)"
-# The built-in embedding model lives in the gitignored models/ folder. Without it
-# recall falls back to FTS and /health reports "embeddings": "unavailable".
-# Once loaded the model stays resident in a worker thread: plan for about
-# 1.1 GB RSS for the server process.
-bun scripts/prepare-memory-model.ts
-bun run migrate
-bun run dev
+qoopia hook install --runtime claude_code --url http://127.0.0.1:3738 --key <key>   # or --runtime codex
 ```
 
-The ordinary suite leaves one deliberate skip for the SQLite-full fault. `test:storage-full` runs it in a fresh temporary database; both commands are mandatory in CI. See the [storage-full check](docs/operations/storage-full-check.md).
+This adds the start block (rules, last checkpoint, unread mail), keeps what the human and the agent said, writes checkpoints and connects MCP. Codex asks once to trust the hooks in `/hooks`.
 
-Use synthetic data. Keep production credentials and personal memory out of tests. The schema-35 upgrade test includes a verified source-only fixture, so it does not need access to private Git history.
+**ChatGPT and claude.ai** need an HTTPS address. `qoopia tunnel on` (Public Address in the Mac menu) gives the installation `https://c-<id>.qoopia.ai` through Cloudflare, with no account: the address is tied to a key made on the computer, and `qoopia tunnel off` gives it back. Add `https://c-<id>.qoopia.ai/mcp` as a custom connector, then approve the connection in the dashboard (Connections) or with `qoopia oauth approve <code>`.
 
-See [contribution guidelines](CONTRIBUTING.md) and [security reporting](SECURITY.md).
+**Any other MCP client**: `http://127.0.0.1:3738/mcp` with `Authorization: Bearer <key>`.
+
+## MCP surface
+
+- `POST /mcp`: `execute` and `execute_write`. The agent sends the body of an async JavaScript function; only its return value comes back, so one call can search, open, filter and combine. `execute` reads (`qoopia.recall`, `qoopia.read`, `qoopia.inbox`, `qoopia.brief`); `execute_write` also saves and sends (`qoopia.remember`, `qoopia.send`). Each run: 10 seconds, 50 calls, 20,000 characters of output, no imports, network, files or timers.
+- `POST /mcp?codemode=off`: six plain tools: `recall`, `read`, `remember`, `send`, `inbox`, `brief`.
+
+Search combines a built-in multilingual embedder (multilingual-e5-small) with full-text search; weak or degraded answers say so. The tool descriptions agents see are in [src/core/surface.json](src/core/surface.json).
+
+## Moving from 5.0
+
+- Mac: Qoopia 5.0.25 updates itself to 6.0.0, and the first start moves notes and rules, letters, sessions, agents with their keys and approved connections.
+- Linux: the 5.0 updater does not take 6.x. Unpack the 6.0.0 package and run `./qoopia setup`: it stops the 5.0 service and moves the installation.
+- The 5.0 file is never changed and stays frozen beside the new one for 90 days. What 6.0 does not keep goes to `export-5` beside `memory.db`. A move that fails its checks changes nothing.
+- Back to 5.0 within 30 days: `qoopia rollback5 <memory.db> <frozen 5.0 file> <new 5.0 file>`.
+- ChatGPT and claude.ai connected through a 5.0 device tunnel: turn on the public address and add the new MCP address as the connector.
+
+Gone in 6.0: sign-in by email, Google and Apple, and accounts; bridges; skills; files in memory; model calls inside Qoopia (session summaries, extraction, the nightly review); usage analytics. Anonymous usage counts are off unless you agree (`qoopia usage-share show` prints exactly what would be sent).
+
+## Old tool names
+
+36 names of 5.0 keep working until 31 December 2027 as aliases of the new tools; answers come in the 6.0 shape with a note of the new name. 53 names have no replacement and answer `REMOVED` with where their data went. [CHANGELOG.md](CHANGELOG.md) lists the aliases and names the removed families; [src/core/verbs.ts](src/core/verbs.ts) holds both lists.
+
+## Build from source
+
+Runtime: Bun 1.4.5.
+
+```sh
+bun install
+bun run model:prepare   # downloads the pinned multilingual-e5-small files and checks their SHA-256
+bun run gates           # types, lint, every test and the budgets
+```
+
+`bun run start` runs the server from source. `src/core` is memory, mail and the sandbox; `src/shell` is the package, the hooks, the public address and the Mac app (`src/shell/desktop`); `src/migrate` moves a 5.0 installation. The shell reaches the core only through its API. The [Dockerfile](Dockerfile) runs the same gates before it builds a server image.
 
 ## License
 
-[MIT](LICENSE). Bundled third-party components retain their own license notices in [scripts/vendor](scripts/vendor) and the brand asset directories.
+MIT. See [LICENSE](LICENSE).

@@ -4,20 +4,14 @@
     "target": "ESNext",
     "module": "ESNext",
     "moduleDetection": "force",
-    "jsx": "preserve",
-    "allowJs": true,
-
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
-    "verbatimModuleSyntax": false,
     "noEmit": true,
-
     "strict": true,
     "skipLibCheck": true,
     "noFallthroughCasesInSwitch": true,
     "forceConsistentCasingInFileNames": true,
-
     "types": ["bun"]
   },
-  "include": ["src/**/*", "scripts/**/*", "tests/**/*", "benchmarks/**/*", "sdk/typescript/**/*"]
+  "include": ["src/**/*", "scripts/**/*.ts", "tests/**/*"]
 }

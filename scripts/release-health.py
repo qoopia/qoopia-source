@@ -142,7 +142,9 @@ def request(item):
 def consistency_issues(data, version, schema, package_source, ios_version, ios_build):
     """Independent delivered surfaces must agree; separate source SHAs remain truthful."""
     issues = []
-    for name in ('release', 'auth', 'memory', 'public_package', 'public_release', 'public_main', 'downloads_release', 'pages_release', 'review'):
+    # The 5.0 sign-in service (auth) and the App Store review server (review) stay on 5.0 for the iPhone app and 5.0
+    # installations that have not moved: they must answer, but they do not carry the product version (6.0, decision C8).
+    for name in ('release', 'memory', 'public_package', 'public_release', 'public_main', 'downloads_release', 'pages_release'):
         if name in data and data[name].get('version') != version:
             issues.append(name + ':version_mismatch')
     release = data.get('release', {})
@@ -156,7 +158,7 @@ def consistency_issues(data, version, schema, package_source, ios_version, ios_b
         source_key = 'source' if name == 'pages_release' else 'package_source'
         if row and (row.get(source_key) != package_source or row.get('schema_version') != schema):
             issues.append(name + ':provenance_mismatch')
-    if 'review' in data and (data['review'].get('status') != 'ready' or data['review'].get('schema_version') != schema):
+    if 'review' in data and data['review'].get('status') != 'ready':
         issues.append('review:unexpected_state')
     if 'downloads_readme' in data:
         # Check current headline/CTA only; older upgrade requirements remain valid history.
@@ -265,6 +267,9 @@ def invariant_issues(path, now=None, heartbeat=None, max_age_hours=2):
     issue. The stream is written only when something fires, so whether the monitor still runs is read from
     the heartbeat it writes on every run (every 15 minutes): none for two hours means it is dead."""
     if not path:
+        return []
+    # Qoopia 6.0 retires the 5.0 invariant monitor (it read the frozen 5.0 file); a RETIRED marker beside its heartbeat turns this off.
+    if heartbeat and Path(heartbeat).with_name('invariant-RETIRED').exists():
         return []
     try:
         lines = Path(path).read_text().splitlines()
@@ -393,7 +398,7 @@ def main():
     root = Path(a.root)
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     now = datetime.datetime.now(UTC)
-    endpoints = [('website', 'https://qoopia.ai/'), ('release', 'https://qoopia.ai/release.json'), ('auth', 'https://auth.qoopia.ai/health'), ('memory', 'https://mcp.qoopia.ai/ready'),
+    endpoints = [('website', 'https://qoopia.ai/'), ('release', 'https://qoopia.ai/release.json'), ('auth', 'https://auth.qoopia.ai/health'), ('memory', 'https://mcp.qoopia.ai/health'),
                  ('appcast', 'https://qoopia.ai/updates/macos/appcast.xml'), ('ios', 'https://qoopia.ai/ios-release.json'),
                  ('public_package', 'https://raw.githubusercontent.com/qoopia/qoopia-source/v' + a.version + '/package.json'),
                  ('public_release', 'https://raw.githubusercontent.com/qoopia/qoopia-source/v' + a.version + '/RELEASE.json'),
@@ -420,8 +425,6 @@ def main():
     found['public'] += consistency_issues({k: v for k, v in data.items() if stage_of[k] == 'public' and k != 'memory'}, a.version, a.schema_version, a.package_source or a.source, a.ios_version, a.ios_build)
     if 'memory' in data:
         found[stage_of['memory']] += runtime_issues(data['memory'], preview if staged else {'version': a.version, 'source': a.source, 'schema_version': a.schema_version})
-    if 'review' in data and data['review'].get('release_sha') != a.source:
-        found['public'].append('review:source_mismatch')
     found['public'] += mirror_issues(a.git_mirror, a.version)
     issues = found['public'] + ['owner_preview:' + issue for issue in found['owner_preview']]
     stages = {'public': {'version': a.version, 'schema_version': a.schema_version, 'source': a.source, 'package_source': a.package_source or a.source,
@@ -432,11 +435,15 @@ def main():
         r.pop('data', None)
         r['stage'] = stage_of[name]
     try:
+        # Qoopia 6.0 retires the 5-minute analytics job (TZ 6.0.0, 4.4); a RETIRED marker beside its output turns these checks off.
+        if Path(a.analytics).with_name('RETIRED').exists():
+            raise OSError('analytics retired')
         analytics = json.loads(Path(a.analytics).read_text())
         issues.extend(analytics_issues(analytics, now))
         optional = [{'source': r['source'], 'status': r['status']} for r in analytics.get('source_runs', []) if r['source'] in ('cloudflare', 'resend', 'github_traffic')]
-    except (OSError, ValueError, KeyError, TypeError):
-        issues.append('analytics:unreadable')
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        if str(error) != 'analytics retired':
+            issues.append('analytics:unreadable')
         optional = []
     issues += invariant_issues(a.invariant_alerts, now, a.invariant_heartbeat) + offsite_issues(a.offsite_log, now) + unit_issues([u.strip() for u in a.units.split(',') if u.strip()])
     disk = shutil.disk_usage(root)

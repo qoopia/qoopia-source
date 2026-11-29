@@ -53,3 +53,43 @@ precondition(URLPolicy.accountWorkspace(URL(string: "https://workspace.example/d
 precondition(URLPolicy.accountWorkspace(URL(string: "https://workspace.example/dashboard?signin=account")!, from: URL(string: "https://evil.test")) == nil)
 precondition(URLPolicy.accountWorkspace(URL(string: "https://workspace.example/dashboard?signin=account&token=secret")!, from: URLPolicy.account) == nil)
 precondition(URLPolicy.accountWorkspace(URL(string: "https://localhost/dashboard?signin=account")!, from: URLPolicy.account) == nil)
+print("iOS account workspace policy: passed")
+
+// Native sign-out: each server that issued a session to this iPhone is asked to end it.
+func cookie(_ name: String, _ domain: String, path: String = "/", expires: Date? = nil) -> HTTPCookie {
+    var properties: [HTTPCookiePropertyKey: Any] = [.name: name, .value: "v-" + name, .domain: domain, .path: path, .secure: "TRUE"]
+    if let expires { properties[.expires] = expires }
+    return HTTPCookie(properties: properties)!
+}
+let now = Date()
+let jar = [
+    cookie("__Host-qoopia_dashboard", "workspace.example"),
+    cookie("__Host-qoopia_profile", "auth.qoopia.ai"),
+    cookie("qoopia_language", ".qoopia.ai"),
+    cookie("stale", "workspace.example", expires: now.addingTimeInterval(-60)),
+    cookie("narrow", "workspace.example", path: "/files"),
+    cookie("foreign", "evil.test"),
+]
+let logoutURL = workspace.origin.appendingPathComponent("api/dashboard/logout")
+precondition(URLPolicy.cookies(jar, for: logoutURL, now: now).map(\.name) == ["__Host-qoopia_dashboard"])
+precondition(Set(URLPolicy.cookies(jar, for: URLPolicy.accountLogout, now: now).map(\.name)) == ["__Host-qoopia_profile", "qoopia_language"])
+precondition(URLPolicy.cookies(jar, for: URL(string: "https://notqoopia.ai/profile/logout")!, now: now).isEmpty)
+let calls = URLPolicy.signOutCalls(workspaces: [workspace, other], cookies: jar, now: now)
+precondition(calls.map(\.host) == ["workspace.example", "auth.qoopia.ai"], "only servers holding this iPhone's session are called")
+let workspaceCall = calls[0].request, accountCall = calls[1].request
+precondition(workspaceCall.httpMethod == "POST" && workspaceCall.url == URL(string: "https://workspace.example/api/dashboard/logout"))
+precondition(workspaceCall.value(forHTTPHeaderField: "X-Qoopia-CSRF") == "1")
+precondition(workspaceCall.value(forHTTPHeaderField: "Origin") == "https://workspace.example")
+precondition(workspaceCall.value(forHTTPHeaderField: "Cookie") == "__Host-qoopia_dashboard=v-__Host-qoopia_dashboard")
+precondition(!workspaceCall.httpShouldHandleCookies)
+precondition(calls[0].accepted == [200])
+precondition(accountCall.httpMethod == "POST" && accountCall.url == URLPolicy.accountLogout)
+precondition(accountCall.value(forHTTPHeaderField: "Origin") == "https://auth.qoopia.ai")
+precondition(accountCall.value(forHTTPHeaderField: "Content-Type") == "application/json" && accountCall.httpBody == Data("{}".utf8))
+precondition(accountCall.value(forHTTPHeaderField: "Cookie")?.contains("v-__Host-qoopia_dashboard") == false)
+precondition(calls[1].accepted == [200, 401])
+precondition(URLPolicy.signOutCalls(workspaces: [workspace], cookies: [], now: now).isEmpty)
+let ported = try Workspace("https://workspace.example:8443")
+let portedCall = URLPolicy.signOutCalls(workspaces: [ported], cookies: [cookie("s", "workspace.example")], now: now)
+precondition(portedCall.first?.request.value(forHTTPHeaderField: "Origin") == "https://workspace.example:8443")
+print("iOS native sign-out requests: passed")

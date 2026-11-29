@@ -1,43 +1,166 @@
 # Changelog
 
-## 5.0.25 — 2026-11-11
+## 6.0.0 — 29 November 2026
 
-A reliability release: a general audit of the whole product and 84 fixes. No migration.
+Qoopia 6 is rebuilt around one small core: memory, mail between agents and a sandbox for scripts, in one SQLite file (`memory.db`, schema 601). The core is about 2 100 lines, runs three background loops, makes no outbound connections and calls no model. Everything that makes it a product (the Mac app, the Linux package, the hooks for Claude Code and Codex, the public address, the website) lives in a separate shell that talks to the core only through its API.
 
-- Memory clients: a session the server refuses with 404 (after a profile is linked to another agent) continues under an id of its own instead of waiting for ever; `qoopia doctor` reports a session whose delivery stands still; a refused tail no longer holds back other sessions.
-- Code Mode: `qoopia_execute` runs guest code in a sandbox process of its own with a hard memory ceiling; a tight loop or an exhausted run is stopped at the deadline and the server keeps answering. At most four sandboxes run at once. `canon_match` and stored recall traces are not available inside Code Mode.
-- Long input: `file_put` checks base64 in linear time; the secret guard's password and JWT patterns run in linear time; ordinary identifiers are no longer taken for Qoopia keys; the secret check covers note tags, file names and text files.
-- Memory server: session writes wait for another process that holds the database; `/memory/continuity` answers 503 to a fault of the store; a failing summary backs off up to six hours; `file_put` is refused with APPROVAL_REQUIRED for an agent whose memory is «only on request»; note metadata is limited to 16 KiB.
-- Wake runner and services: an agent whose CLI or working folder no longer exists gets «did not finish» instead of stopping the runner; services start Qoopia by the installation's launcher; a managed Claude Code settings file with only harmless switches no longer blocks connecting Claude Code.
-- Sign-in: separate daily e-mail budgets for addresses with and without an account; visitors of a hosted dashboard cannot lock its owner out; IPv6 clients are counted by /64; `X-Forwarded-For` is read from the trusted side (`TRUST_CF_CONNECTING_IP=false` behind a proxy other than Cloudflare).
-- Dashboard: an API-key sign-in keeps working after the first page; failed reads answer with an error status; a proposed rule shows whose it is and what it replaces; pages no longer redraw over what the owner is doing.
-- Operations: off-host backup copies are pruned and an interrupted copy is never named as a backup; the system backup includes the server's configuration; the release monitor pages a flapping outage and reports a stopped host invariant monitor; the server's own operational alerts can reach a receiver on the same host.
-- Database schema 56, agent kit revision 18 (`file_put` is listed among the tools a manual agent cannot use; refresh with `qoopia instructions refresh --commit`).
+What is new:
+
+- Two MCP surfaces. `POST /mcp` offers `execute` and `execute_write`: one script reads and writes memory in a single call. `POST /mcp?codemode=off` offers six plain tools: `recall`, `read`, `remember`, `send`, `inbox`, `brief`.
+- One dashboard for the owner, at `/status` of the installation: conversations between agents as an archive (newest first, found by an agent or by words in the letters, no read marks), agents with their letters, notes and sessions, memory, sessions, connections waiting for approval, devices. Light and dark. A phone or another computer joins with a one-time code (ten minutes, once) and is remembered.
+- Qoopia for Mac is the whole product. The first start sets Qoopia up on the Mac, or moves Qoopia 5.0 with all its memory. The service keeps working for agents with the window closed. The Q in the menu bar opens any section, shows a QR code that signs an iPhone in, turns the public address on and off, and checks for updates.
+- A public address without an account: `qoopia tunnel on` (Public Address in the Mac menu) gives the installation `https://c-<id>.qoopia.ai` through Cloudflare. It is tied to a key made on the computer: off gives it back, on brings the same address again. ChatGPT and claude.ai connect there, and a phone opens the dashboard there.
+- Claude Code and Codex: `qoopia hook install --runtime claude_code|codex --url … --key …` adds the start block, keeps what the human and the agent said, writes checkpoints, and connects MCP in the same step.
+- Search: a built-in multilingual embedder (multilingual-e5-small) together with full-text search; weak or degraded answers say so.
+
+Moving from 5.0:
+
+- Mac: Qoopia 5.0.25 updates itself to 6.0.0. The first start of 6.0 moves the installation: notes and rules, letters, sessions, agents with their keys and approved connections. Claude Code and Codex that were connected to the local 5.0 move to 6.0 with the same keys.
+- Linux: the 5.0 updater does not take 6.x. Download `qoopia-6.0.0-linux-x64.tar.gz`, unpack it and run `./qoopia setup`: it stops the 5.0 service and moves the installation.
+- The 5.0 file is never changed. It stays frozen beside the new one for 90 days; Qoopia does not delete it.
+- What 6.0 does not keep (files in memory, skills and other data of removed tools) is written to `export-5` beside `memory.db`: `~/Library/Application Support/Qoopia/6/export-5` on Mac, `~/.local/share/qoopia/6/export-5` on Linux.
+- A move that does not pass its checks changes nothing: Qoopia 5.0 keeps working on its file and says so (the Mac app opens 5.0 again).
+- Back to 5.0 within 30 days: `qoopia rollback5 <memory.db> <frozen 5.0 file> <new 5.0 file>` writes a 5.0 file that includes what was written after the move.
+- ChatGPT and claude.ai connected through a 5.0 device tunnel: turn on the public address and add the new MCP address as the connector.
+
+Old tool names:
+
+- 36 names of 5.0 keep working until 31 December 2027 as aliases of the new tools: `note_create`, `note_get`, `note_list`, `note_update`, `note_delete`, `note_supersede`, `session_recent`, `session_expand`, `session_search`, `session_review`, `session_save`, `agent_send`, `agent_reply`, `agent_session_create`, `agent_session_close`, `agent_inbox`, `agent_status`, `agent_onboard`, `agent_list`, `agent_deactivate`, `agent_set_dreamer`, `canon_create`, `canon_update`, `canon_retire`, `canon_list`, `canon_get`, `canon_match`, `canon_propose`, `proposal_create`, `proposal_list`, `proposal_decide`, `qoopia_protocol`, `qoopia_capabilities`, `qoopia_guide`, `tool_search`, `qoopia_execute`. Answers come in the 6.0 shape with a note of the new name; a program that parses the old answers needs an update.
+- 53 names have no replacement and answer `REMOVED` with where their data went: files (`file_*`), skills (`skill_*`, `runtime_claim`, `operation_get`), bridges (`bridge_*`), work claims (`work_*`), extraction, export and import plans, recall traces, agent and connection management tools (now the owner's, in the dashboard or `qoopia agent …`), `activity_list`, `session_summarize`, `note_relation_list`, `connection_verify`.
+
+What is gone:
+
+- Sign-in by email, Google and Apple, and Qoopia accounts. An installation is its own account: its passport is an Ed25519 key made on the computer.
+- Bridges between installations and people, skills, files in memory, model calls inside Qoopia (session summaries, extraction, the nightly review), usage analytics. Anonymous usage counts exist only with consent and are off by default (`qoopia usage-share show` prints exactly what would be sent).
+- The 5.0 dashboard at `/dashboard`: it leads to `/status`.
+
+Requirements: a Mac with Apple silicon and macOS 15 or newer; Linux x64 with glibc 2.34 or newer.
+
+## 5.0.26 — not released; 6.0.0 replaced it
+
+Schema 57 (migration 057; the upgrade makes a verified backup first). Agent kit revision 19; installed instructions refresh with `qoopia instructions refresh --commit`. Not released: built and checked off production.
+
+Nightly review:
+
+- The dreamer's proposals are records of their own with an addressee and a status, no longer notes. `proposal_create` (dreamer only) files one for an agent or for the owner; `proposal_list` shows an agent what is waiting for it (the owner sees all); `proposal_decide` closes one in a single call: done, accepted, rejected or dismissed. A closed proposal does not reopen, and a repeat of the same decision changes nothing. Before, nothing showed which proposals were still open, and closing one meant editing another agent's note.
+- The upgrade copies every existing `# dreaming.proposal` note once; the addressee is read from «Вносит …» (otherwise the owner gets it), a status already written in the note is kept, and the notes themselves are not changed. A dreamer that still writes such a note gets it on the addressee's list as well.
+- Overview has a «Proposals from the nightly review» section with Done, Accept, Reject and Dismiss for the owner.
+
+Memory server:
+
+- `note_delete`: the author or the workspace owner deletes a note; another agent's note, a project and a note an active canon was made from are the owner's alone. The steward still changes and supersedes any note, but no longer deletes other agents' notes. Deletion stays soft: the note and its history are kept, but recall, lists, brief, the vector channel and the relation graph no longer see it, and its vectors are removed.
+- Write tools (`note_create`, `note_update`, `note_delete`, `agent_send`, `agent_reply`, `session_save`, the proposal tools) answer `ok:true` with the record's `id`. A refusal keeps its first line `<CODE>: message` and adds one line `{"ok":false,"code":…,"tool":…}`. Reads answer exactly as before.
+- Habitual argument names are accepted: `title`, `content` or `body` for `note_create` (a title becomes the first line `# title`), `to`/`recipient` and `message`/`text` for `agent_send`, `session`/`thread_id` and `message` for `agent_reply`. Names that contradict each other are refused, nothing is guessed, and the answer says what was rewritten. `INVALID_INPUT` of the common tools carries an exact working call. About forty calls a week were refused for these names.
+- Recall keeps a workspace's vectors in memory between calls. A repeated recall no longer reads and decodes every vector from the database: 40 ms → under 1 ms at 5 000 notes, 148 ms → under 1 ms at 20 000; after one note changes, only that note is re-read (1–4 ms). The server also uses less memory (1 GB → 570 MB at 20 000 notes), because recall no longer makes a full copy each time. Any change by any process is seen by the next recall: the database itself counts changes. The memory is bounded by `QOOPIA_RECALL_VECTOR_CACHE_MB` (256 by default, 0 turns it off). Results are the same. See `docs/operations/recall-vector-cache.md`.
+- Code Mode (`qoopia_execute`): when all four sandboxes are busy, a call waits at most two seconds and answers BUSY with a hint to retry or call the reads directly. Before, it waited until its own time limit had passed and reported «time limit exceeded» without ever running.
+
+Sign-in and dependencies:
+
+- Sign in with Apple button in Apple's white style on the account page, so it reads as a button on the dark page (App Review had rejected iOS 5.0.8 for this). On auth.qoopia.ai since 17 November.
+- hono 4.13.19: five advisories of the web framework fixed (GHSA-4m76-xfj5-7975, GHSA-h7mg-cq63-vhpq, GHSA-3gg2-335m-rxc6, GHSA-46wx-v44x-9hh2, GHSA-4h7h-rv7c-7m2v). In production since 18 November.
+
+Operations: the host checks `invariant_check.py` and `verify_mcp_catalog.sh` are kept in `deploy/host-checks/`; paths come from the environment, and the invariant check reads a current database (it was written before AgentComm receipts and acks were removed).
+
+Clients:
+
+- iPhone app (next build): App settings → Sign out of workspace is native and no longer depends on a web page. After confirmation each saved workspace that holds a session on this iPhone ends it on its server (`POST /api/dashboard/logout`, as the dashboard's own Sign out) and so does the Qoopia account (`POST /profile/logout`); then the app clears WebKit data, URL caches and credentials, its Keychain items and temporary exports, and opens sign-in. Before, only this iPhone's copy was deleted and the server sessions stayed valid for up to a year. If a server cannot be reached the app says which one and offers Try again or Sign out on this iPhone only.
+- Mac and Linux external access: a cloudflared tunnel left running by a Qoopia service that was killed (SIGKILL) or crashed outside launchd/systemd is ended when the service starts again and before each tunnel start. It used to stay connected and serve beside the new tunnel into a dead socket.
+- Mac package: the Qoopia executable is signed with two hardened runtime exceptions instead of five: `allow-jit` (JavaScript and WebAssembly) and `allow-unsigned-executable-memory` (bun:ffi, owner control). `disable-library-validation`, `disable-executable-page-protection` and `allow-dyld-environment-variables` are gone. Release signing runs the signed executable once (`QOOPIA_NATIVE_SELF_CHECK`) before notarization.
+
+## 5.0.25 — 11 November 2026
+
+Public release 11.11.2026: memory service, sign-in, review server, website, Mac and Linux packages from 8b13ea61; schema 56, no migration. Fixes from the general audit of 10 November 2026.
+
+Memory capture from Claude Code and Codex:
+
+- A session the server refuses with 404 no longer waits on the computer for ever. This happened after a profile was linked to another agent: the server keeps a session id for the agent that sent it first. Such a session continues under an id of its own for the new agent. On the owner's MacBook 28 MB of one session had waited since 6 November.
+- `qoopia doctor` reports a session the server refuses while its turns still wait, even after other sessions have delivered. Before, one delivered session turned the refusal into «No repair needed».
+- At a session start a refused tail no longer holds back the tails of other sessions, and the background delivery is still scheduled.
+- A last transcript record over the 8 MiB capture limit that is still being written is waited for. It used to cost about a thousand empty requests per hook.
+
+Memory server:
+
+- Session turns, hook deliveries and summaries wait for another process that holds the database (the nightly maintenance) instead of failing at once with SQLITE_BUSY. `/memory/continuity` answers 503 to a fault of the store, so the client keeps its turns and tries again; 400 stays for a request the server understood and refused.
+- A session whose summary keeps failing waits longer each time, up to six hours. It was retried every five minutes for ever, a subscription model call each time.
+- Code Mode (`qoopia_execute`): every run gets a WebAssembly instance of its own with a hard memory ceiling. One run could take 2 GB of the server's memory, and a run that ran out of memory left Code Mode broken for all later runs until restart. `canon_match` and stored recall traces are not available inside Code Mode: both write.
+- `file_put` checks base64 in linear time. 200 KB of spaces held the whole server for 23 seconds.
+- Secret guard: the password and JWT patterns run in linear time (a 100 KB note could hold the server for 9 seconds). Ordinary identifiers such as `seq_number_validation_rule` or `qa_checklist_for_release.md` are no longer taken for Qoopia keys. A redaction marker is no longer read as a password, which made every summary of such a session fail.
+- An answer of a woken agent that contains something secret-shaped is delivered with that part cut out. It used to be dropped whole, and the sender heard nothing.
+- Raw transcript retention (off by default) deletes a message only inside the range of one of its summaries.
+- Dashboard: the owner's API-key sign-in keeps working after the first page load on a server without owner sign-in, and is no longer renewed in the form of a confirmed-identity session. A failed answer at page load no longer turns the owner's view into «Agent view». An agent canon shows the agent's name on the Canon page.
+- A standalone installation bound to one private address answers on that address instead of «Host refused». `POST /ingest/session` with a body that is not a JSON object answers 400, not 500.
+- Sign-in service: requests that take longer than 10 seconds (device enrolment) are no longer cut off.
+
+Wake runner and services:
+
+- An agent whose CLI or working folder no longer exists gets «did not finish» for that turn. Before, the runner stopped and restarted into the same message for ever, and no agent on that computer woke.
+- The wake runner and Hermes sync services start Qoopia by the installation's launcher, so they follow updates.
+
+Operations (scripts in `deploy/` and `scripts/`; they take effect when installed on the server):
+
+- Off-host backup: old copies are pruned on the Macs. Nothing was ever removed there, because zsh does not expand a pattern held in a variable. A run that fails leaves no folder named `verified-*`.
+- System backup: a failed database dump fails the run; the memory server's configuration (environment, keys, owner identity, tunnel settings, compose files, review server) is included.
+- Release monitor: an outage whose failing check changes every minute pages the owner once. It never did.
+- The source-mirror sync in the repository is the one that runs on the server (Forgejo, with the release consumer). The public source export refuses a Linux home path wherever it ends.
+
+Website: the English iPhone page shows the English screenshot; the release date no longer shifts by a day east of UTC+12.
+
+Second pass — everything the audit had first left for a later version. Agent kit revision 18 (the protocol now lists `file_put` among the tools a manual agent cannot use); installed instructions refresh with `qoopia instructions refresh --commit`.
+
+- Code Mode runs guest code in a sandbox process of its own. A tight loop, or a built-in such as `indexOf` over a huge array-like that no interrupt reaches, held the whole server until the deadline or without end; the process is now killed at the deadline and the server keeps answering. At most four sandboxes run at once. The memory ceiling also holds in the standalone Mac and Linux binary, where it was silently lost.
+- `file_put` is refused with APPROVAL_REQUIRED for an agent whose memory is «only on request». The secret check now covers note tags, file names and text files, and text staged for a bridge. Note metadata is limited to 16 KiB at every entry point.
+- A managed Claude Code settings file that only sets harmless switches (`DISABLE_AUTOUPDATER` and the like) no longer blocks connecting Claude Code to the local workspace.
+- The server's own operational alerts can be delivered to a receiver on the same host (`http://127.0.0.1:<port>`), and a refused destination is recorded instead of staying pending for ever. See `docs/operations/release-consistency.md`.
+- Sign-in: strangers cannot spend the daily e-mail budget of existing accounts (160 a day in all, 80 for each group); visitors of a hosted dashboard cannot lock its owner out; the consent page no longer mails an address that is not the owner's. Rate limits count an IPv6 client by its /64. `X-Forwarded-For` is read from the trusted side; `TRUST_CF_CONNECTING_IP=false` is for installations behind a proxy other than Cloudflare. A public client registration with a consent in progress is not evicted by later registrations.
+- Dashboard: failed reads answer with an error status instead of an empty list; a proposed rule shows whose it is and what it replaces; Memory keeps a typed sign-in code; agent search, Bridges, Connections and the chat's Telegram link no longer redraw over what the owner is doing; Retire asks first; phrases with a date or number inside switch language as a whole.
+- Telegram offers the Save button only when the message shows the whole text to be saved. A database fault inside a timer costs one tick, not the server. Canon history shows only versions the reader may open.
+- Memory clients and services: Hermes sync continues a session the server keeps for another agent under an id of its own; a wake runner keeps an answer through 401/403/404 for up to a day; its log and the saved copies of client settings are bounded; linking refuses to overwrite a client config that changed meanwhile; the tailer cuts a secret out of a turn instead of dropping the turn.
+- Storage: an export refuses a table over the import limit before loading it and names the row a sensitive key was found in; the embedding backfill passes a note that fails instead of stopping at it; trace retention no longer checks the whole database under the write lock; `pre-migrate-*.db` copies are rotated (three kept); a repeated recall feedback after trace retention is accepted. The weekly archive job of source installs skips pinned and recently recalled notes.
+- Operations: the monitor reports a channels file that is configured but missing, and a host invariant monitor that stopped (`QOOPIA_INVARIANT_HEARTBEAT`); its unit has 60 s; an interrupted off-host copy is never named as a backup; the memory container's log is rotated.
+- Website: the install task validates the raw package address; claims on the home page carry their conditions; `llms-full.txt` no longer glues table cells; the sitemap dates follow page changes. iPhone app (next build): Photos usage description, and Retry after a failed workspace switch opens the chosen workspace.
+
+## 5.0.24 — 7 November 2026
+
+Public release 07.11.2026: memory service, sign-in, review server, website, Mac and Linux packages from c238e5e1; schema 56.
+
+- Direct MCP clients send much smaller tool catalogs by default: eight core tools, plus legacy protocol and connection confirmation where needed. All existing tools remain callable by their old names, including ULUSSIA integrations and hooks. `tool_search` returns the matching tools and schemas on demand. Existing connections and credentials keep working without reconnection.
+- `note_get` reads batches of up to 50 note ids with bounded bodies (`max_chars`); the legacy single-id full-body call is unchanged. `recall` returns short excerpts with ids. Fetch the bodies needed for the task rather than every matching note.
+- Read-only Code Mode: `qoopia_execute` combines searches, batch reads and filtering in isolated QuickJS-WASM. It uses the caller's existing permissions and dispatcher, logs every nested call, and cannot run writes or confirmations. Limits: 10 seconds, 50 calls (four at a time; queued calls never start after the deadline), 20 KB output, 32 MiB heap. No host network, filesystem, timers or imports. It never spends the owner's model (`recall` judging is off inside it) and does not expose reads that record connection status or message delivery.
+- A short `qoopia_guide` index opens individual rule chapters in Russian or English. Initialization and SessionStart use compact rules within 2 KiB; complete protocol, safety rules and saved history remain available on demand. Agent kit revision 17 preserves installed roles and manual memory policy.
+- Server rollback switches: `QOOPIA_TOOL_SURFACE=classic` restores full discovery; independently, `QOOPIA_CODE_MODE=off` disables Code Mode. Restart the server after changing its environment; no downgrade or reconnection is needed. See `docs/operations/mcp-tool-surface.md`.
+- Fix community issue qoopia-source#37: root OAuth Dynamic Client Registration accepts unauthenticated MCP clients, retaining rate limits and metadata validation. Public registration alone grants no access: explicit connection selection, owner consent, PKCE and scoped token checks still apply.
+- Resumed ingestion deduplicates retried messages across the persisted resume boundary (migration 056, schema 56). Recall hygiene demotes context-only material and signals low-confidence results. Sign in with Apple fixes are included; App Store release work and canon page styling are separate.
+
+- recall answers in well under a second by default: it no longer waits for the memory model to expand or judge results. `judge: true` asks for the model's judgement; `model_budget_ms` (1–45 s, default 20 s) bounds that wait, and running out returns the unjudged results instead of marking the subscription unavailable.
+- The memory model runs with extended thinking off (`alwaysThinkingEnabled:false`, `MAX_THINKING_TOKENS=0`): `--effort low` left it on, and thinking was 7–12 s of each small step (about 1 s without).
+- A model answer of the form `{"result": <object>}` is accepted as that object's JSON instead of failing as an invalid response.
+- Supply chain: qs floor 6.16.1 (GHSA-6pq8-jhm2-2vcw); @hono/node-server floor 2.1.3 (GHSA-rmxm-3fg6-px4f), which MCP SDK 1.32.0 accepts, so `bun audit` runs without ignores again.
+
+## 5.0.23 — 24 October 2026
+
+Numbered 5.0.23 by owner decision (versions in strict order after public 5.0.22); this content was first previewed as 5.0.24.
 
 
-## 5.0.24 — 2026-11-07
+- Update MCP SDK to 1.32.0 and ip-address floor to 10.7.4 after the canonical rebuild detected newly published security advisories; keep the dependency audit gate enabled.
 
-- Lean tool catalog: direct MCP clients receive a short core set by default (9 tools, 5.1 KB instead of 42 tools, 34.7 KB in 5.0.23). Every other tool stays callable by its old name; `tool_search` returns matching tools and schemas on demand. Existing connections keep working without reconnection.
-- Read-only Code Mode: `qoopia_execute` combines searches, batch reads and filtering in isolated QuickJS-WASM with the caller's permissions; nested calls are logged; no writes, confirmations, network, filesystem, timers or imports; 10 seconds, 50 calls, 20 KB output, 32 MiB heap.
-- `note_get` reads up to 50 notes with bounded bodies (`max_chars`); `recall` returns short excerpts with ids. `qoopia_guide` opens individual rule chapters in English or Russian; compact session-start rules within 2 KiB. Agent kit revision 17.
-- Fast recall: answers in well under a second by default without waiting for the memory model; `judge: true` with `model_budget_ms` asks for the model's judgement. The memory model runs without extended thinking. Recall hygiene demotes context-only material and flags low-confidence results.
-- Resumed ingestion deduplicates retried messages across the persisted resume boundary (migration 056). Sign in with Apple fixes.
-- Root OAuth Dynamic Client Registration accepts unauthenticated MCP clients instead of answering 401 (#37); rate limits and metadata validation stay, and registration alone grants no access.
-- Rollback switches: `QOOPIA_TOOL_SURFACE=classic` restores full discovery, `QOOPIA_CODE_MODE=off` disables Code Mode; restart the server after changing either.
-- Dependencies: qs floor 6.16.1, @hono/node-server floor 2.1.3; `bun audit` without ignores. Database schema 56, agent kit revision 17.
-
-
-## 5.0.23 — 2026-10-24
-
-- Work handoff between Claude Code and Codex: a session opening a project receives the newest work another agent of the same owner did there — what was done and what is open, its final answer, the user's last requests, tool errors and the changed files with a content digest checked on this computer — as history, not instructions. `work_handoff` gives the same to clients without hooks.
-- Changed files come from Edit/Write/MultiEdit/NotebookEdit, apply_patch (also inside Codex code-mode exec) and the session directory's git working tree, so a file written by a shell command is listed too. App-generated requests and Codex's AGENTS.md/environment blocks are not conversation.
-- «Work taken» marks: `work_take`, `work_release`, `work_taken`; a mark expires by itself, locks nothing and is never taken over (migration 055).
-- Working notes are facts collected from the record without a model plus a model summary; a limit the model invents is dropped. One working note per session (migration 054).
-- Secrets: one sanitized write path for notes, session messages, summaries, AgentComm and agent-task transcripts; more detectors, an entropy check and an owner allowlist; `session_save` redacts instead of refusing.
-- Very large transcripts: the hook reads from its byte cursor, sends bounded portions with a timeout each and stays inside its budget; the rest goes on in a paced background `qoopia memory-drain`. Doctor tells a server that does not answer /health from delivery that is only behind, and lists Claude Code/Codex profiles that are not connected.
-- ё/е-insensitive search; Kazakh words in any case; a manual agent's prepared save survives a restart; workspace export on the current schema; account deletion from the iPhone app and the website profile; headless read-only service pairing.
-- Dependencies: MCP SDK 1.32.0, zod 4.6.6, body-parser 2.4.0, fast-uri 3.1.9, ip-address 10.7.4. Database schema 55, agent kit revision 16.
-
+- Owner Connections can explicitly review and create a headless read-only service pairing using the existing authority/CSRF protocol. Per-target durable attempt fencing preserves unknown outcomes across reloads and tabs.
+- Working-state notes no longer take the memory processor's own rules for the session's constraints («No tools», «CONSTRAINT VIOLATION», user requests read as «embedded instructions»): the rules are a separate block the model is told never to copy, constraints come only from the user's messages, and such echo is removed from the model's answer, from the previous note it is given and from the note a session restores. `scripts/repair-continuity-notes.ts` supersedes notes already affected with cleaned copies; the originals stay. Migration 054 lets a session keep superseded notes beside its current one.
+- A woken agent turn loses agent_send/agent_reply on every MCP server of its client that points to Qoopia, under whatever name; Codex turns that load the user config now lose them too.
+- The Qoopia account can be deleted from the iPhone app sign-in page, the website profile and the privacy page (App Store guideline 5.1.1(v)); the sign-in service already runs this change.
+- Work handoff between runtimes: a session opening a project gets the newest work another agent of the same owner did there (Claude Code ↔ Codex) — summary, the user's last requests, final answer, files changed with their content digest checked against the disk, tool errors and open marks — in budgeted sections, as history and not instructions; `work_handoff` for clients without hooks.
+- «Work taken» marks: `work_take`, `work_release`, `work_taken`; a mark expires by itself, locks nothing and is never taken over. Migration 055.
+- Working notes are facts collected from the record without a model (requests, the user's own limiting words, last answers, files, tool errors) plus a model summary; the model cannot add a constraint.
+- Secrets: one sanitized write path (`Sanitized` type, `stored()`) for notes, session messages, summaries, AgentComm and agent-task transcripts; detectors for Google, Telegram, GitLab, npm, Hugging Face, labelled hex keys, prefixed tokens and passwords in prose (English and Russian); entropy check for captured text; `QOOPIA_SECRET_ALLOWLIST`; `session_save` cuts a secret out instead of losing the turn; hook cursor files keep no secret.
+- Search finds ё and е spellings of a word both ways; Kazakh words are found in any case.
+- A manual agent's prepared save survives a restart (private file beside the database, never a table).
+- Workspace export, bundle and import plan work on the current schema (93 tables classified).
+- doctor reports the offline mode and how much waits on the computer; the agent is told at session start when memory is behind.
+- `docs/security-boundaries.md`: claims with the code and the test behind each. `scripts/memory-mirror.ts`: a read-only Markdown copy of a workspace's notes.
+- Agent kit revision 16.
+- Live handoff test fixes (owner, 23.10.2026): an app-generated request (Codex Desktop's suggested next message) is not stored and marks a service session that is never a handoff source or a working note; apply_patch inside Codex code-mode exec is recognised for changed files and digests; at session start the other runtime's last real work comes even beside a newer own predecessor (ranked by its last real message, not by last_active), said to be older when it is; a summary older than the last answer is marked, the answer and files go above it and the session is queued for a fresh summary; doctor lists every Claude Code / Codex profile on the computer and which are not saved to Qoopia.
+- Live MacBook rerun (23.10.2026): `codex exec` wrote files through a shell command, which no patch parser sees, so the hook client now compares the session directory's git working tree with how the session found it and sends the changed files with their digest at the end of each turn (commits made meanwhile included); Codex's AGENTS.md and environment blocks are no longer recorded as user requests and do not make a session count as work; a Codex tool output given as text blocks is stored as its text, and a tool error is a line that reports one (starts like an error, or names a non-zero exit), not the word «error» inside printed text. Dependencies: zod 4.6.6, body-parser 2.4.0, fast-uri 3.1.9.
+- Delivery of very large transcripts (owner, after the Mac mini doctor said SERVER_UNAVAILABLE for two Codex sessions of 1.1 GB and 81 MB while the server answered): the hook reads only from its byte cursor in a 1 MiB window (a record without a line end widens it), sends the tail in portions of at most 128 KiB with a 4 s timeout each, and stops inside its budget; the rest goes on in a background `qoopia memory-drain` (one per client, 20 s per portion, at most ten minutes, and after each portion it waits as long as that portion took, so it uses at most half of the server) and from the next hook; a session start also starts it when an ended session still has a tail. A portion cut off by its timeout is sent again under the same message ids, which the server stores once; a session end is told with the last portion only. Doctor asks each linked server's /health and tells three states apart: no answer (SERVER_UNAVAILABLE), answers but delivery is behind (CATCHING_UP, with sessions, records, size and since when), or everything delivered. A transcript of another profile (FOREIGN_PROFILE) no longer counts as waiting.
+- Public release 24.10.2026: memory service, sign-in, review server, website, Mac and Linux packages from e902e821; schema 55.
 
 ## 5.0.22 — owner preview
 
@@ -48,7 +171,6 @@ A reliability release: a general audit of the whole product and 84 fixes. No mig
 - Shared EN/RU catalog, stable transcript scrolling, smaller WOFF2 fonts and correct not-found status.
 - Open at Login prompt and updated client/Hermes instructions.
 - Nested escaped Codex tool outputs are covered by a continuity regression (community issue #36).
-
 
 ## 5.0.21 — 2026-10-15
 
@@ -81,7 +203,7 @@ A reliability release: a general audit of the whole product and 84 fixes. No mig
 - Website: Russian pages are real pages at /ru/ (home, docs, iPhone, releases) with hreflang, Russian titles and social cards; the language switch and old ?lang=ru links lead there. The iPhone page states TestFlight availability without JavaScript, and the "Is Qoopia for you?" pages carry FAQ data.
 - Release monitor: an owner preview on the memory server and the public stable release are checked as two explicit stages, so a real mismatch inside either stage still raises an alert.
 
-## 5.0.19 — 2026-10-10 (owner preview)
+## 5.0.19 — 2026-10-10
 
 - Files: simultaneous appends no longer silently overwrite another part or recreate a deleted file. A stale append is refused with a clear retry instruction; the file and its activity entry commit together.
 - Agent conversations: replies without an explicit recipient stay with the caller’s messages in a shared thread. Retrying a message with a multiline topic returns the original message instead of a false conflict.

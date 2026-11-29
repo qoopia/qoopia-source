@@ -1,0 +1,18 @@
+{
+  "_rule": "One test checks every number here (tests/gates/budget.test.ts). Raising one is its own commit with a reason and the owner's yes (TZ 6.0.0, section 6).",
+  "core": { "lines": 6000, "bytes": 305000, "test_lines_per_core_line": 1.5 },
+  "shell": { "lines": 10600, "hook_client_lines": 300 },
+  "migrate": { "lines": 800 },
+  "ops": { "files": 10, "lines": 400 },
+  "scripts": { "files": 70 },
+  "db": { "tables": 10, "virtual_tables": 1, "indexes": 20, "triggers": 3 },
+  "tools": { "definitions": 8, "script_list": 2, "verb_list": 6, "params_total": 28, "params_per_tool": 8 },
+  "text": { "tools_list_bytes": 3000, "instructions_chars": 512, "brief_chars": 6000, "recall_chars": 4000 },
+  "http": { "routes": 26 },
+  "env": { "variables": 8, "secrets": 0 },
+  "runtime_dependencies": 5,
+  "background_loops": 3,
+  "child_process_files": 1,
+  "idle_rss_mb": 500,
+  "gates_seconds": 180
+}

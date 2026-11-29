@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!--
+  Hardened runtime exception of the standalone Bun executable qoopia (Mac): allow-jit, for JavaScriptCore JIT, the
+  WebAssembly of the script sandbox (QuickJS) and of the built-in embeddings (onnxruntime-web). 6.0 loads no FFI
+  library, so allow-unsigned-executable-memory of 5.0.26 is gone. Checked by running the signed binary.
+-->
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+</dict>
+</plist>

@@ -5,7 +5,6 @@
 "Retry" = "Повторить";
 "Workspaces" = "Пространства";
 "Account" = "Аккаунт";
-"Sign out on this iPhone" = "Выйти на этом iPhone";
 "Help" = "Помощь";
 "Options" = "Действия";
 "Back" = "Назад";
@@ -15,9 +14,7 @@
 "Open this workspace?" = "Открыть это пространство?";
 "Connect" = "Подключиться";
 "Cancel" = "Отмена";
-"Sign out on this iPhone?" = "Выйти на этом iPhone?";
 "Sign out" = "Выйти";
-"This clears account and workspace sessions on this iPhone. It does not delete your account, agents or memory." = "Будут завершены сеансы аккаунта и пространств на этом iPhone. Аккаунт, агенты и память сохранятся.";
 "Download failed" = "Не удалось скачать файл";
 "OK" = "ОК";
 "Return to the file and try again. Your original file stays in Qoopia." = "Откройте файл и повторите попытку. Оригинал остаётся в Qoopia.";
@@ -35,3 +32,10 @@
 "Done" = "Готово";
 
 "App settings" = "Настройки приложения";
+"Sign out of workspace" = "Выйти из пространства";
+"Sign out of workspace?" = "Выйти из пространства?";
+"This ends this iPhone's sessions on your workspace and Qoopia account, then clears them here. Other browsers signed in to the same workspace will need to sign in again. Your account, agents and memory stay." = "Сеансы этого iPhone будут завершены в пространстве и аккаунте Qoopia, затем удалены с iPhone. В других браузерах, где открыто это же пространство, нужно будет войти снова. Аккаунт, агенты и память сохранятся.";
+"Server not reached" = "Сервер недоступен";
+"Try again" = "Повторить";
+"Sign out on this iPhone only" = "Выйти только на этом iPhone";
+"Could not reach %@. Check the connection and try again. If you sign out on this iPhone only, the session stays valid on that server until you sign out in its dashboard." = "Не удалось связаться с %@. Проверьте подключение и повторите. Если выйти только на этом iPhone, сеанс на этом сервере останется действительным, пока вы не выйдете в его дашборде.";

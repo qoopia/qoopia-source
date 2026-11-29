@@ -45,7 +45,7 @@ struct WorkspaceScreen: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Account", systemImage: "person.crop.circle") { browser.open(nil) }
-                        Button("Sign out on this iPhone", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { confirmSignOut = true }
+                        Button("Sign out of workspace", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { confirmSignOut = true }
                         Link("Help", destination: URL(string: "https://qoopia.ai/mobile")!)
                     } label: { Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44) }
                     .accessibilityLabel(Text("Options"))
@@ -65,10 +65,7 @@ struct WorkspaceScreen: View {
                 }
                 Button("Cancel", role: .cancel) { browser.pendingWorkspace = nil }
             } message: { Text(browser.pendingWorkspace?.origin.absoluteString ?? "") }
-            .alert("Sign out on this iPhone?", isPresented: $confirmSignOut) {
-                Button("Cancel", role: .cancel) {}
-                Button("Sign out", role: .destructive) { Task { await browser.clearSessions() } }
-            } message: { Text("This clears account and workspace sessions on this iPhone. It does not delete your account, agents or memory.") }
+            .signOutFlow(browser: browser, confirm: $confirmSignOut)
             .alert("Download failed", isPresented: $browser.downloadFailed) {
                 Button("OK", role: .cancel) {}
             } message: { Text("Return to the file and try again. Your original file stays in Qoopia.") }
@@ -150,18 +147,61 @@ private struct WorkspacePicker: View {
                     }
                 }
                 Section {
-                    Button("Sign out on this iPhone", role: .destructive) { confirmSignOut = true }
+                    Button(role: .destructive) { confirmSignOut = true } label: {
+                        HStack {
+                            Text("Sign out of workspace")
+                            if browser.signingOut { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(browser.signingOut)
                     Link("Privacy", destination: URL(string: "https://auth.qoopia.ai/privacy")!)
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                 }
             }
-            .alert("Sign out on this iPhone?", isPresented: $confirmSignOut) {
-                Button("Cancel", role: .cancel) {}
-                Button("Sign out", role: .destructive) { dismiss(); Task { await browser.clearSessions() } }
-            } message: { Text("This clears account and workspace sessions on this iPhone. It does not delete your account, agents or memory.") }
+            .signOutFlow(browser: browser, confirm: $confirmSignOut) { dismiss() }
             .navigationTitle("App settings")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+    }
+}
+
+/// Sign-out of the workspace, native and independent of the web page: the servers end this iPhone's
+/// sessions first, then this iPhone clears them. When a server cannot be reached the user can retry or
+/// sign out on this iPhone only.
+private struct SignOutFlow: ViewModifier {
+    @ObservedObject var browser: WorkspaceBrowser
+    @Binding var confirm: Bool
+    var finished: () -> Void
+    @State private var unreached: [String] = []
+
+    func body(content: Content) -> some View {
+        content
+            .alert("Sign out of workspace?", isPresented: $confirm) {
+                Button("Cancel", role: .cancel) {}
+                Button("Sign out", role: .destructive) { start() }
+            } message: { Text("This ends this iPhone's sessions on your workspace and Qoopia account, then clears them here. Other browsers signed in to the same workspace will need to sign in again. Your account, agents and memory stay.") }
+            .alert("Server not reached", isPresented: Binding(get: { !unreached.isEmpty }, set: { if !$0 { unreached = [] } })) {
+                Button("Try again") { start() }
+                Button("Sign out on this iPhone only", role: .destructive) {
+                    unreached = []
+                    finished()
+                    Task { await browser.clearSessions() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("Could not reach \(unreached.joined(separator: ", ")). Check the connection and try again. If you sign out on this iPhone only, the session stays valid on that server until you sign out in its dashboard.") }
+    }
+
+    private func start() {
+        Task {
+            let failed = await browser.signOut()
+            if failed.isEmpty { finished() } else { unreached = failed }
+        }
+    }
+}
+
+extension View {
+    fileprivate func signOutFlow(browser: WorkspaceBrowser, confirm: Binding<Bool>, finished: @escaping () -> Void = {}) -> some View {
+        modifier(SignOutFlow(browser: browser, confirm: confirm, finished: finished))
     }
 }
 

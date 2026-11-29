@@ -3,6 +3,7 @@ import Combine
 import CryptoKit
 import Foundation
 import Network
+import Security
 import UIKit
 import WebKit
 
@@ -22,6 +23,7 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
     @Published var sharedFile: SharedFile?
     @Published var downloadFailed = false
     @Published var webDialog: WebDialog?
+    @Published private(set) var signingOut = false
 
     let webView: WKWebView
     private let monitor = NWPathMonitor()
@@ -137,9 +139,49 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
 
     func stop() { deadline?.cancel(); webView.stopLoading(); loading = false }
 
+    /// Ends this iPhone's sessions on the servers that issued them, then clears them here and returns to sign-in.
+    /// Returns the hosts that could not confirm; then nothing is cleared yet, so the user can retry or
+    /// choose `clearSessions()` (this iPhone only).
+    func signOut() async -> [String] {
+        guard !signingOut else { return [] }
+        signingOut = true
+        defer { signingOut = false }
+        let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
+        let calls = URLPolicy.signOutCalls(workspaces: workspaces, cookies: cookies)
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
+        let unreached = await withTaskGroup(of: String?.self) { group in
+            for call in calls {
+                group.addTask {
+                    let status = (try? await session.data(for: call.request)).flatMap { ($0.1 as? HTTPURLResponse)?.statusCode }
+                    return status.map(call.accepted.contains) == true ? nil : call.host
+                }
+            }
+            var hosts: [String] = []
+            for await host in group { if let host { hosts.append(host) } }
+            return hosts.sorted()
+        }
+        if unreached.isEmpty { await clearSessions() }
+        return unreached
+    }
+
+    /// Clears everything that can sign this app in, on this iPhone only: WebKit cookies and storage,
+    /// URL caches and credentials, the app's own Keychain items and temporary exports. Workspace
+    /// shortcuts (addresses only) stay.
     func clearSessions() async {
         stop()
         await webView.configuration.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+        HTTPCookieStorage.shared.removeCookies(since: .distantPast)
+        URLCache.shared.removeAllCachedResponses()
+        let credentials = URLCredentialStorage.shared
+        for (space, saved) in credentials.allCredentials { for credential in saved.values { credentials.remove(credential, for: space) } }
+        for itemClass in [kSecClassGenericPassword, kSecClassInternetPassword, kSecClassKey, kSecClassCertificate, kSecClassIdentity] {
+            SecItemDelete([kSecClass as String: itemClass] as CFDictionary)
+        }
+        clearSharedFile()
+        let temporary = FileManager.default.temporaryDirectory
+        for item in (try? FileManager.default.contentsOfDirectory(at: temporary, includingPropertiesForKeys: nil)) ?? []
+        where item.lastPathComponent.hasPrefix("qoopia-export-") { try? FileManager.default.removeItem(at: item) }
         open(nil)
     }
 

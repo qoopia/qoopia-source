@@ -1,28 +1,28 @@
 {
   "schema": 1,
-  "version": "5.0.25",
-  "tag": "v5.0.25",
-  "date": "2026-11-11",
-  "source": "8b13ea61a77aa21a1c638d8afb205d4483596fc3",
-  "schema_version": 56,
+  "version": "6.0.0",
+  "tag": "v6.0.0",
+  "date": "2026-11-29",
+  "source": "e554faf14dcdadc1eec698f3b32107e1d5ed4fed",
+  "schema_version": 601,
   "availability": "public",
   "packages": {
     "mac": {
       "label": "macOS Apple Silicon",
       "format": "DMG",
-      "file": "qoopia-5.0.25-darwin-arm64.dmg",
-      "bytes": 143147100,
-      "sha256": "028c852a2e7b2b25724fd9a2a826997551f78fa3fba2f898b0d06343e2fe16ea",
-      "url": "https://github.com/qoopia/qoopia-downloads/releases/download/v5.0.25/qoopia-5.0.25-darwin-arm64.dmg",
+      "file": "qoopia-6.0.0-darwin-arm64.dmg",
+      "bytes": 138574522,
+      "sha256": "e85976076bae645a5f5b60cff636b1b4c02ec1766cedbe76fc996e89622156bd",
+      "url": "https://github.com/qoopia/qoopia-downloads/releases/download/v6.0.0/qoopia-6.0.0-darwin-arm64.dmg",
       "requirements": "Apple Silicon Mac, macOS 15.0 or newer. Intel Macs and Windows are not supported."
     },
     "linux": {
       "label": "Linux x64",
       "format": "TAR.GZ",
-      "file": "qoopia-5.0.25-linux-x64.tar.gz",
-      "bytes": 149512690,
-      "sha256": "3586642b734b51c8150fa8af06ff2cbb7b428d90c157d49d747f84915e69580e",
-      "url": "https://github.com/qoopia/qoopia-downloads/releases/download/v5.0.25/qoopia-5.0.25-linux-x64.tar.gz",
+      "file": "qoopia-6.0.0-linux-x64.tar.gz",
+      "bytes": 140568457,
+      "sha256": "50717fb7b1e11937f860c2ae83bce76afaebaa1a2d1912770e553542a1336c18",
+      "url": "https://github.com/qoopia/qoopia-downloads/releases/download/v6.0.0/qoopia-6.0.0-linux-x64.tar.gz",
       "requirements": "Linux x64 with glibc 2.34 or newer. Not every Linux distribution is supported."
     }
   }

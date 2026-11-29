@@ -103,3 +103,64 @@ enum URLPolicy {
         url.user == nil && url.password == nil
     }
 }
+
+/// One server-side sign-out: the request and the answers that mean «no session remains there».
+struct SignOutCall: Sendable {
+    let host: String
+    let request: URLRequest
+    let accepted: Set<Int>
+}
+
+extension URLPolicy {
+    static let accountLogout = URL(string: "https://auth.qoopia.ai/profile/logout")!
+
+    /// Cookies WebKit would send to `url`: host-only or domain match, path prefix, Secure only over HTTPS, not expired.
+    static func cookies(_ cookies: [HTTPCookie], for url: URL, now: Date = Date()) -> [HTTPCookie] {
+        guard let host = url.host?.lowercased() else { return [] }
+        let path = url.path.isEmpty ? "/" : url.path
+        return cookies.filter { cookie in
+            let domain = cookie.domain.lowercased()
+            let domainMatches = domain.hasPrefix(".")
+                ? host == String(domain.dropFirst()) || host.hasSuffix(domain)
+                : host == domain
+            let cookiePath = cookie.path.isEmpty ? "/" : cookie.path
+            let pathMatches = path == cookiePath || path.hasPrefix(cookiePath.hasSuffix("/") ? cookiePath : cookiePath + "/")
+            return domainMatches && pathMatches && (!cookie.isSecure || url.scheme == "https") && (cookie.expiresDate.map { $0 > now } ?? true)
+        }
+    }
+
+    /// Server-side sign-out for every session this iPhone holds: each saved workspace's dashboard session
+    /// (POST /api/dashboard/logout, as the dashboard's own Sign out does) and the Qoopia account
+    /// (POST /profile/logout). A server where this iPhone holds no cookie is not called.
+    static func signOutCalls(workspaces: [Workspace], cookies all: [HTTPCookie], now: Date = Date()) -> [SignOutCall] {
+        func call(_ url: URL, origin: URL, accepted: Set<Int>, json: Bool) -> SignOutCall? {
+            let sent = cookies(all, for: url, now: now)
+            guard !sent.isEmpty, let host = url.host else { return nil }
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+            request.httpMethod = "POST"
+            request.httpShouldHandleCookies = false
+            for (name, value) in HTTPCookie.requestHeaderFields(with: sent) { request.setValue(value, forHTTPHeaderField: name) }
+            request.setValue(origin.absoluteString, forHTTPHeaderField: "Origin")
+            if json {
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = Data("{}".utf8)
+            } else {
+                // The workspace refuses a cookie-only logout without the header a no-cors request cannot send.
+                request.setValue("1", forHTTPHeaderField: "X-Qoopia-CSRF")
+            }
+            return SignOutCall(host: host, request: request, accepted: accepted)
+        }
+        var calls: [SignOutCall] = []
+        for workspace in workspaces {
+            // 200 is returned once the cookie is cleared, and the session version is raised when the cookie was valid.
+            if let logout = call(workspace.origin.appendingPathComponent("api/dashboard/logout"), origin: workspace.origin, accepted: [200], json: false) {
+                calls.append(logout)
+            }
+        }
+        // 401: the account session had already ended on the server.
+        if let account = call(accountLogout, origin: URL(string: "https://auth.qoopia.ai")!, accepted: [200, 401], json: true) {
+            calls.append(account)
+        }
+        return calls
+    }
+}

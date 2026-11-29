@@ -33,7 +33,14 @@ This is a hybrid client, not an independent on-device agent runtime.
   credentials are injected into JavaScript and there is no privileged JS bridge.
 - Downloads are temporary files shared through the system sheet and deleted on
   dismissal. Sharing a workspace shares its plain dashboard URL, never a login URL.
-- Clearing sessions affects this app on this device, not the account or memory.
+- App settings → Sign out of workspace is native and does not depend on a web page. With
+  confirmation it asks every saved workspace that holds a session on this iPhone to end it
+  (`POST /api/dashboard/logout`, as the dashboard's own Sign out: that raises the agent's session
+  version, so other browsers of the same workspace sign in again) and the account service
+  (`POST https://auth.qoopia.ai/profile/logout`). Then it clears WebKit data, URL caches and
+  credentials, the app's Keychain items and temporary exports, and opens sign-in. If a server
+  cannot be reached nothing is cleared until the user retries or chooses to sign out on this
+  iPhone only. Workspace shortcuts (addresses) stay. The account, agents and memory are not deleted.
 
 ## Build and acceptance
 

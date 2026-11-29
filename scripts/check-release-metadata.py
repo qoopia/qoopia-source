@@ -34,7 +34,7 @@ def check(root, *, public=False):
     package = read('package.json')
     release = read('marketing-site/release.json')
     ios = read('marketing-site/ios-release.json')
-    schema = max(int(p.name.split('-')[0]) for p in (root / 'migrations').glob('[0-9]*-*.sql'))
+    schema = int(re.search(r"SCHEMA = '(\d+)'", (root / 'src/core/db.ts').read_text())[1])
     preview_path = root / 'LOCAL-RELEASE.json'
     preview = read('LOCAL-RELEASE.json') if preview_path.exists() else None
     owner_preview = preview is not None and not public

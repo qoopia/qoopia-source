@@ -14,7 +14,7 @@ deploy/*.env
 !deploy/*.env.example
 .release/
 .worktrees/
-# Generated V4 benchmark/CI output
+# Generated V4 benchmark/CI output; committed V4 evidence is on origin/archive/v4-phase-artifacts-20260729
 /artifacts/v4/
 
 # V4.1: evidence bundles must keep their .log artifacts (§12).

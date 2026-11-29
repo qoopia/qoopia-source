@@ -1,49 +1,69 @@
-/** An isolated dashboard on a loopback port, filled with synthetic data, for checking the page
- * in a real browser. No tunnel, no installed data, no production memory: a throw-away database
- * under --out. Prints a one-time owner login URL and keeps running until interrupted.
- *
- *   bun scripts/dashboard-preview.ts --out ABSOLUTE_NEW_DIRECTORY
- */
-import fs from 'node:fs';import path from 'node:path';import net from 'node:net';
-import {randomBytes,randomUUID} from 'node:crypto';import {once} from 'node:events';
-const args=process.argv.slice(2),at=args.indexOf('--out'),out=args[at+1];
-if(at<0||!out||!path.isAbsolute(out)||fs.existsSync(out))throw Error('Use --out ABSOLUTE_NEW_DIRECTORY');
-const root=path.join(out,'server');fs.mkdirSync(root,{recursive:true,mode:0o700});
-const reserve=net.createServer();reserve.listen(0,'127.0.0.1');await once(reserve,'listening');
-const port=(reserve.address() as net.AddressInfo).port;await new Promise<void>(r=>reserve.close(()=>r()));
-Object.assign(process.env,{QOOPIA_ADMIN_SECRET:randomBytes(32).toString('hex'),NODE_ENV:'test',QOOPIA_SERVER_ROLE:'canonical',
-  QOOPIA_ROOT:root,QOOPIA_DATA_DIR:path.join(root,'data'),QOOPIA_LOG_DIR:path.join(root,'logs'),QOOPIA_BACKUP_DIR:path.join(root,'backups'),
-  QOOPIA_PORT:String(port),QOOPIA_PUBLIC_URL:'http://127.0.0.1:'+port,QOOPIA_LOG_LEVEL:'error',QOOPIA_OWNER_LOGIN:'true',
-  QOOPIA_SESSION_SECRET:randomBytes(32).toString('hex'),QOOPIA_AUTO_EMBED:'false',QOOPIA_EMBED_PROVIDER:'ollama',
-  QOOPIA_STANDALONE:'true',QOOPIA_STANDALONE_LAYOUT:JSON.stringify({root,logs:path.join(root,'logs')})});
-const {runMigrations}=await import('../src/db/migrate.ts');runMigrations();
-const {db}=await import('../src/db/connection.ts'),{createWorkspace}=await import('../src/admin/workspaces.ts');
-const {createAgent,setDreamer}=await import('../src/admin/agents.ts'),{bootstrapOwner}=await import('../src/auth/pairings.ts');
-const {continuityEvent}=await import('../src/services/continuity.ts'),{createNote}=await import('../src/services/notes.ts');
-const {setMemoryPolicy}=await import('../src/services/memory-policy.ts');
-const {createCanon}=await import('../src/services/canon.ts');
-const {proposeCanon}=await import('../src/services/canon-proposals.ts');
-const ws=createWorkspace({name:'Dashboard preview — synthetic only',slug:'preview-'+randomUUID().slice(0,8)});
-const owner=bootstrapOwner(db,'Synthetic preview owner',undefined,ws.id);
-const working=createAgent({name:'preview-working',workspaceSlug:ws.slug}).id;
-const asking=createAgent({name:'preview-only-on-request',workspaceSlug:ws.slug}).id;
-continuityEvent(ws.id,working,{session_id:'claude_code:preview',project:'/preview',runtime:'claude_code',event:'start',
-  messages:[{id:'p1',role:'user',content:'Синтетическое сообщение для предпросмотра.'},{id:'p2',role:'assistant',content:'Синтетический ответ.'}]});
-createCanon({workspace_id:ws.id,actor:{agent_id:owner.agent_id,type:'owner'},text:'Синтетика: объясняй результаты проверки простыми словами.',mode:'always'});
-createNote({workspace_id:ws.id,agent_id:working,text:'Синтетическая нота для предпросмотра дашборда.',type:'note'});
-setDreamer({workspace_id:ws.id,agent_id:working,enabled:true,actor_id:owner.agent_id});
-proposeCanon(ws.id,{agent_id:working,type:'standard'},{text:'Синтетика: проверяй резервную копию перед обновлением.',reason:'Предложение для проверки интерфейса, данные вымышлены.',source_refs:['session:synthetic-preview'],idempotency_key:'preview-draft'});
-for(let offset=0;offset<1100;offset+=100)continuityEvent(ws.id,working,{session_id:'codex:scroll-preview',project:'/synthetic',runtime:'codex',event:'progress',
-  messages:Array.from({length:100},(_,i)=>({id:'scroll-'+(offset+i),role:(offset+i)%2?'assistant':'user',content:'Synthetic event '+(offset+i)+'. '+('Fixture text. '.repeat(12))}))});
-setMemoryPolicy({workspace_id:ws.id,agent_id:asking,mode:'manual',actor_id:owner.agent_id});
-// One prepared save waiting for the owner, so the confirmation UI has something to show.
-try{createNote({workspace_id:ws.id,agent_id:asking,text:'Синтетика: пользователь попросил запомнить адрес склада.',type:'note'});}catch(error){/* Manual mode: createNote prepares the save request and throws APPROVAL_REQUIRED by design. */if((error as {code?:string}).code!=='APPROVAL_REQUIRED')throw error;}
-const {startHttpServer}=await import('../src/http.ts');
-const server=startHttpServer();if(!server.listening)await once(server,'listening');
-const {issueLocalLogin}=await import('../src/delivery/local-login.ts');
-const code=issueLocalLogin(owner.agent_id);
-const url='http://127.0.0.1:'+port;
-fs.writeFileSync(path.join(out,'preview.json'),JSON.stringify({fixture:'qoopia-dashboard-preview/1',url,code,workspace:ws.id,owner:owner.agent_id,
-  owner_key:owner.api_key,agents:{working,asking}},null,2),{mode:0o600});
-console.log(JSON.stringify({url,login:url+'/local-login',code,agents:{working,asking}}));
-for(const signal of ['SIGINT','SIGTERM'] as const)process.once(signal,()=>server.close(()=>process.exit(0)));
+/** Renders every dashboard view from a synthetic memory (no real data) into static pages for design review:
+ *   bun scripts/dashboard-preview.ts <out dir>     then screenshot each page in light and dark, phone and desktop. */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {addAgent} from '../src/core/agents.ts';
+import {openDb} from '../src/core/db.ts';
+import {handler} from '../src/core/http.ts';
+import {send} from '../src/core/mail.ts';
+import {remember} from '../src/core/notes.ts';
+import {addTurns} from '../src/core/turns.ts';
+import {FONT_FILE} from '../src/core/status-ui.ts';
+
+const out = path.resolve(process.argv[2] ?? 'dashboard-preview');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'q6-preview-')), db = openDb(path.join(dir, 'memory.db'), {create: true});
+const now = Date.now(), min = 60_000;
+const owner = addAgent(db, {name: 'Askhat', role: 'owner'}), wake = addAgent(db, {name: 'qoopia-wake', role: 'runtime'}).agent;
+const mk = (name: string, o: {steward?: boolean; seen?: number; ws?: string; woken?: boolean} = {}) => {
+  const a = addAgent(db, {name, steward: o.steward, ws: o.ws, runtime: o.woken ? wake.n : null}).agent;
+  db.run('UPDATE agent SET seen = ?, created = ? WHERE n = ?', [o.seen === undefined ? null : now - o.seen * min, now - 40 * 1440 * min, a.n]);
+  return {...a, who: {agent: a, via: 'mcp' as const, auth: 'key' as const, scope: 'write' as const, keyId: null}};
+};
+const liam = mk('Liam', {steward: true, seen: 2, woken: true}), tim = mk('Tim', {seen: 6, woken: true}), aidan = mk('Aidan', {seen: 35, woken: true});
+const kiri = mk('KIRI', {seen: 120, woken: true}), leo = mk('Leo', {seen: 3000, woken: true}), gpt = mk('GPT', {seen: 18}), codex = mk('Qoopia Codex memory', {seen: 50});
+mk('Diana', {seen: 1500, ws: 'family', woken: true});
+mk('iPhone 2026-11-25', {seen: 1});
+const letter = (from: typeof liam, to: typeof liam, text: string, ago: number, o: {read?: boolean; re?: string; tries?: number} = {}) => {
+  const r = send(db, from.who, {to: to.name, text, re: o.re}) as {id: string};
+  db.run('UPDATE mail SET at = ?, read_at = ?, wake_tries = ? WHERE id = ?', [now - ago * min, o.read === false ? null : now - (ago - 1) * min, o.tries ?? 1, r.id]);
+  return r.id;
+};
+const a1 = letter(liam, tim, 'Tim, the 6.0 rollout is live on Corsair. Please check the release health monitor and tell me if anything is red.', 95);
+letter(tim, liam, 'Checked. Monitor says OK: public 5.0.25, owner preview 6.0.0 on memory.\nNightly copy at 10:45 passed, rehearsal start took 1 s.', 88, {re: a1});
+letter(liam, tim, 'Great. Keep an eye on wake delivery for the next 72 hours; the threshold is 95% per day.', 80, {re: a1});
+letter(tim, liam, 'Will do. I will send a short report every morning.', 12, {re: a1, read: false});
+const b1 = letter(aidan, liam, 'Happy Cake menu sync finished: 214 items, 3 price changes, no missing photos.', 240);
+letter(liam, aidan, 'Thanks. Please put the three price changes into a note with the key happycake.menu.prices so the team can find them.', 230, {re: b1});
+letter(kiri, leo, 'Leo, can you look at the translation of the onboarding letter? The Russian version reads a bit stiff in the second paragraph.', 400, {read: false, tries: 3});
+letter(gpt, liam, 'Draft of the investor update is ready in memory under investor.update.2026-11. Two numbers need your confirmation before Friday.', 25, {read: false});
+letter(codex, tim, 'Gates are green on release/6.0.1 after the hook fix. 86 tests, 16 s.', 600);
+const note = (who: typeof liam, text: string, key?: string, kind?: 'rule' | 'checkpoint') => remember(db, who.who, {text, key, ...(kind ? {kind} : {}), ...(kind === 'rule' ? {for: '*'} : {})} as never);
+note(liam, 'Release checklist for Qoopia:\n1. Gates green\n2. Rehearsal of the window and the rollback\n3. Owner preview first, public only on his final go\n4. Release note in memory', 'qoopia.release.checklist');
+note(aidan, 'Three price changes on 2026-11-24: Napoleon 6" from $34 to $36, Honey cake slice from $6.5 to $7, Delivery fee from $8 to $9.', 'happycake.menu.prices');
+note(gpt, 'Investor update, November: revenue up 18% month over month; two numbers wait for confirmation (gross margin and runway).', 'investor.update.2026-11');
+note(liam, 'Answer the owner in Russian, short and plain.', undefined, 'rule');
+note(tim, 'Session in qoopia-6.0.0 ended. Last turns: monitor OK, nightly copy passed, next step is the 72 hour watch.', 'cp/qoopia-6.0.0', 'checkpoint');
+addTurns(db, tim.who, {session: 'tim-2026-11-24', project: 'qoopia-6.0.0', turns: [
+  {uid: 'u1', role: 'user', text: 'Check the release monitor and the nightly copy.'},
+  {uid: 'a1', role: 'assistant', text: 'The monitor reports OK for the owner preview 6.0.0. The nightly copy at 10:45 passed: snapshot, file check and a test start of 6.0 on the copy in 1 s.'}]});
+addTurns(db, liam.who, {session: 'liam-2026-11-24', project: 'fleet', turns: [{uid: 'u1', role: 'user', text: 'What is waiting for me today?'}, {uid: 'a1', role: 'assistant', text: 'Two numbers in the investor update and the Russian text of the onboarding letter.'}]});
+db.run("INSERT INTO oauth_client(id, name, redirect_uris, approved, created) VALUES ('c1', 'ChatGPT', '[]', ?, ?), ('c2', 'Claude', '[]', ?, ?)", [now - 30 * 1440 * min, now - 30 * 1440 * min, now - 9 * 1440 * min, now - 9 * 1440 * min]);
+db.run("INSERT INTO oauth_token(hash, kind, agent, client, scope, expires) VALUES ('h1', 'refresh', ?, 'c1', 'read write', ?), ('h2', 'refresh', ?, 'c2', 'read write', ?)", [gpt.n, now + 9e9, liam.n, now + 9e9]);
+
+const priv = handler(db, 'private'), auth = {authorization: 'Bearer ' + owner.key};
+const pair = (a: {id: string}, b: {id: string}) => `${a.id}~${b.id}`;
+const ids = Object.fromEntries((db.query('SELECT id, key FROM note WHERE key IS NOT NULL').all() as {id: string; key: string}[]).map(r => [r.key, r.id]));
+const pages: Record<string, string> = {overview: '', agentcomm: 'view=agentcomm', pair: `view=agentcomm&pair=${pair(liam, tim)}`, agents: 'view=agents', agent: 'view=agents&agent=Liam',
+  memory: 'view=memory', search: 'view=memory&q=price', note: `view=memory&note=${ids['qoopia.release.checklist']}`, sessions: 'view=sessions', session: 'view=sessions&session=tim-2026-11-24',
+  connections: 'view=connections', devices: 'view=devices', more: 'view=more'};
+fs.mkdirSync(out, {recursive: true});
+fs.copyFileSync(FONT_FILE, path.join(out, 'manrope.woff2'));
+for (const [name, query] of Object.entries(pages)) {
+  const html = await (await priv(new Request('http://127.0.0.1:3738/status' + (query ? '?' + query : ''), {headers: auth}))).text();
+  fs.writeFileSync(path.join(out, name + '.html'), html.replaceAll('/status/manrope.woff2', 'manrope.woff2'));
+}
+fs.writeFileSync(path.join(out, 'join.html'), (await (await priv(new Request('http://127.0.0.1:3738/status'))).text()).replaceAll('/status/manrope.woff2', 'manrope.woff2'));
+db.close();
+fs.rmSync(dir, {recursive: true, force: true});
+console.log(JSON.stringify({out, pages: [...Object.keys(pages), 'join']}));
