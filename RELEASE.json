@@ -1,6 +1,6 @@
 {
-  "version": "5.0.25",
-  "schema_version": 56,
-  "package_source": "8b13ea61a77aa21a1c638d8afb205d4483596fc3",
-  "source_snapshot": "03106a594a1f18605342ce2fa5b08a4765c907c8"
+  "version": "6.0.0",
+  "schema_version": 601,
+  "package_source": "e554faf14dcdadc1eec698f3b32107e1d5ed4fed",
+  "source_snapshot": "b4d75ebbd0e01031e700e945e45cd9d9e6058b72"
 }
