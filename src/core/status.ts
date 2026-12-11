@@ -74,16 +74,20 @@ function agentsOrdered(db: DB) {
 }
 
 // ---- views -------------------------------------------------------------------------------------------------
-function overview(db: DB): Page {
+/** A waiting connection: who asks, where it returns, as whom it will act; approving needs the code from its request page. */
+const pendingRow = (p: ReturnType<typeof pendingList>[number]) => `<div class="row"><span class="av">${esc(p.client.slice(0, 1).toUpperCase())}</span><div><div class="t">${esc(p.client)} wants to connect</div>
+<div class="m">Returns to ${esc(p.redirect_uri)}</div><div class="m">Acts as ${esc(p.acts_as)} · Access: ${esc(p.scope)}</div></div>
+<form method="post" action="/status" class="btns"><input type="hidden" name="op" value="oauth.approve"><input class="field" name="code" placeholder="Code from its page" aria-label="Code from the connection page" maxlength="9" autocomplete="off" required><button class="btn primary">Approve</button></form></div>`;
+function overview(db: DB, me: Agent): Page {
   const now = Date.now(), s = status(db) as {notes: number; turns: number; file_mb: number; rss_mb: number; calls_7d: {op: string; calls: number; failed: number}[]};
   const active = (db.query("SELECT count(*) AS c FROM agent WHERE disabled IS NULL AND role != 'owner' AND seen > ?").get(now - DAY) as {c: number}).c;
   const today = (db.query('SELECT count(*) AS c FROM mail WHERE at > ?').get(now - DAY) as {c: number}).c;
   const talks = (db.query('SELECT count(DISTINCT min(sender, rcpt) || \'-\' || max(sender, rcpt)) AS c FROM mail WHERE at > ?').get(now - DAY) as {c: number}).c;
-  const pending = pendingList(), proposals = db.query(`SELECT note.id, note.body, note.at FROM note WHERE note.deleted IS NULL AND note.tags LIKE '%"proposal"%'
+  const pending = pendingList(db, me.ws), proposals = db.query(`SELECT note.id, note.body, note.at FROM note WHERE note.deleted IS NULL AND note.tags LIKE '%"proposal"%'
     AND json_extract(meta, '$.status') = 'pending' ORDER BY note.at DESC LIMIT 5`).all() as {id: string; body: string; at: number}[];
   const agents = agentsOrdered(db).filter(a => a.role !== 'owner' && a.role !== 'runtime' && !DEVICE.test(a.name)).slice(0, 7);
   const waiting = pending.length + proposals.length ? `<section class="gap"><h2>Waiting for you</h2><div class="rows">
-${pending.map(p => `<div class="row"><span class="av">${esc(p.client.slice(0, 1).toUpperCase())}</span><div><div class="t">${esc(p.client)} wants to connect</div><div class="m">Access: ${esc(p.scope)}</div></div>${action('oauth.approve', 'Approve', {code: p.code}, {kind: 'primary'})}</div>`).join('')}
+${pending.map(pendingRow).join('')}
 ${proposals.map(p => `<a class="row" href="${q({view: 'memory', note: p.id})}"><span class="av">P</span><div><div class="t plain">${esc(first(p.body, 120))}</div><div class="m">Proposal waiting for your decision</div></div><div class="r">${time(p.at)}</div></a>`).join('')}</div></section>` : '';
   return {title: 'Overview', live: true, body: `<div class="head"><div><h1>Overview</h1><p class="sub">Your agents, their letters and your memory.</p></div></div>
 <div class="stats"><div class="stat"><span>Active agents, 24 h</span><b>${active}</b></div><div class="stat"><span>Letters, 24 h</span><b>${count(today)}</b></div>
@@ -181,13 +185,13 @@ function sessionsView(db: DB, me: Agent, p: URLSearchParams): Page {
   }
   return {title: 'Sessions', body: `<div class="head"><div><h1>Sessions</h1><p class="sub">What was said in your agents’ sessions, kept for 30 days.</p></div></div><div class="rows">${sessionRows(db, me) || '<p class="empty">No sessions in the last 30 days.</p>'}</div>`};
 }
-function connections(db: DB): Page {
-  const pending = pendingList();
+function connections(db: DB, me: Agent): Page {
+  const pending = pendingList(db, me.ws);
   const clients = db.query(`SELECT c.id, c.name, c.approved, (SELECT count(*) FROM oauth_token t WHERE t.client = c.id AND t.kind = 'refresh' AND t.revoked IS NULL AND t.expires > ?) AS live,
     (SELECT group_concat(DISTINCT a.name) FROM oauth_token t JOIN agent a ON a.n = t.agent WHERE t.client = c.id) AS agents FROM oauth_client c WHERE c.approved IS NOT NULL ORDER BY c.created DESC`).all(Date.now()) as
     {id: string; name: string; approved: number; live: number; agents: string | null}[];
   return {title: 'Connections', body: `<div class="head"><div><h1>Connections</h1><p class="sub">Apps such as ChatGPT and Claude that reach your memory with your approval.</p></div></div>
-<section><h2>Waiting for approval</h2><div class="rows">${pending.map(p => `<div class="row"><span class="av">${esc(p.client.slice(0, 1).toUpperCase())}</span><div><div class="t">${esc(p.client)}</div><div class="m">Access: ${esc(p.scope)}</div></div>${action('oauth.approve', 'Approve', {code: p.code}, {kind: 'primary'})}</div>`).join('') || '<p class="empty">Nothing is waiting.</p>'}</div></section>
+<section><h2>Waiting for approval</h2><div class="rows">${pending.map(pendingRow).join('') || '<p class="empty">Nothing is waiting.</p>'}</div></section>
 <section><h2>Connected apps</h2><table class="table"><tr><th>App</th><th class="hide">Acts as</th><th class="n">Approved</th></tr>
 ${clients.map(c => `<tr><td><div class="who">${avatar(c.name)}<div><div class="t">${esc(c.name)}</div><div class="small">${c.live ? '<span class="ok">Connected</span>' : '<span class="faint">Signed out</span>'}</div></div></div></td><td class="hide">${esc(c.agents ?? '')}</td><td class="n faint">${time(c.approved)}</td></tr>`).join('') || '<tr><td colspan="3" class="faint">No apps yet.</td></tr>'}</table></section>`};
 }
@@ -219,7 +223,7 @@ export async function statusRoute(db: DB, req: Request, url: URL, bearer: Who | 
   }
   if (!me) return joinPage('', 401);
   if (me.role !== 'owner') return joinPage('This dashboard is for the owner of the installation.', 403);
-  const nav = (view: string): Nav => ({view, pending: pendingList().length, device: me.name, host: `Qoopia ${VERSION}`});
+  const nav = (view: string): Nav => ({view, pending: pendingList(db, me.ws).length, device: me.name, host: `Qoopia ${VERSION}`});
   if (req.method === 'POST') {
     const origin = req.headers.get('origin'), host = req.headers.get('x-forwarded-host') ?? req.headers.get('host') ?? url.host;
     if (!bearer && (!origin || new URL(origin).host !== host)) return layout({...nav('overview'), title: 'Refused', body: '<p class="notice bad">Refused: the request did not come from this dashboard.</p>', status: 403});
@@ -242,6 +246,6 @@ export async function statusRoute(db: DB, req: Request, url: URL, bearer: Who | 
     return layout({...nav('agents'), ...(a ? agentPage(db, me, a, p) : {title: 'Agent', body: '<p class="empty">There is no active agent with this name.</p>'})});
   }
   const page = view === 'agentcomm' ? agentcomm(db, p) : view === 'agents' ? agentsList(db) : view === 'memory' ? await memory(db, me, p)
-    : view === 'sessions' ? sessionsView(db, me, p) : view === 'connections' ? connections(db) : view === 'devices' ? devices(db, me) : view === 'more' ? more() : overview(db);
+    : view === 'sessions' ? sessionsView(db, me, p) : view === 'connections' ? connections(db, me) : view === 'devices' ? devices(db, me) : view === 'more' ? more() : overview(db, me);
   return layout({...nav(['agentcomm', 'agents', 'memory', 'sessions', 'connections', 'devices', 'more'].includes(view) ? view : 'overview'), ...page});
 }

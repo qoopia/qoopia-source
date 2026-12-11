@@ -178,19 +178,32 @@ export async function setup(o: {root?: string; noService?: boolean} = {}) {
     ...(key ? {owner_key_file: path.join(p.data, 'owner.key')} : {})};
 }
 
-/** A release: the newest version, per target a download and the publisher's Ed25519 signature of its bytes. */
-type Feed = {version: string; targets: Record<string, {url: string; sha256: string; signature: string}>};
+/** A release: the newest version and per target a download with two publisher Ed25519 signatures — `signature` of
+ * the archive bytes (what 6.0.0 checks) and `entry_signature` of the whole entry, `releaseMessage` (6.0.1 and later
+ * require it): without it the version was unsigned, so an old signed build could come back as "new" and the version
+ * became a path. */
+type Feed = {version: string; targets: Record<string, {url: string; sha256: string; signature: string; entry_signature?: string}>};
+/** The exact bytes the publisher signs for one feed entry (scripts/build-package.ts writes the signature). */
+export const releaseMessage = (version: string, target: string, sha256: string) => `qoopia-release/6\nversion ${version}\ntarget ${target}\nsha256 ${sha256}\n`;
+const VERSION_FORM = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
 const newer = (a: string, b: string) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0); return false; };
+const signed = (message: Uint8Array, signature: unknown) => {
+  try { return !!pinned() && typeof signature === 'string' && verify(null, message, createPublicKey(pinned()), Buffer.from(signature, 'base64')); } catch { return false; }
+};
 export async function update(p: Paths, apply: boolean) {
   if (/\.app\/Contents\//.test(process.execPath)) return {current: VERSION, update: 'Qoopia for Mac updates itself: Check for Updates in its menu.'};
   const feed = await (await fetch(String(settingsOf(p).feed ?? FEED), {signal: AbortSignal.timeout(20_000)})).json() as Feed, target = `${process.platform}-${process.arch}`;
+  if (typeof feed?.version !== 'string' || !VERSION_FORM.test(feed.version)) throw new Error('the release feed names no valid version');
   if (!newer(feed.version, VERSION)) return {current: VERSION, latest: feed.version, update: false};
-  const t = feed.targets[target];
+  const t = feed.targets?.[target];
   if (!t || !apply) return {current: VERSION, latest: feed.version, update: !!t};
+  if (typeof t.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(t.sha256)) throw new Error('the release entry has no valid sha256');
+  if (!signed(Buffer.from(releaseMessage(feed.version, target, t.sha256)), t.entry_signature)) throw new Error('the release entry is not signed by the publisher');
+  const dir = path.join(p.app, feed.version), tmp = dir + '.tmp';
+  if (path.dirname(path.resolve(dir)) !== path.resolve(p.app)) throw new Error('the release version is not a folder name');
   const bytes = new Uint8Array(await (await fetch(t.url, {signal: AbortSignal.timeout(600_000)})).arrayBuffer());
   if (new Bun.CryptoHasher('sha256').update(bytes).digest('hex') !== t.sha256) throw new Error('the download does not match the release');
-  if (!pinned() || !verify(null, bytes, createPublicKey(pinned()), Buffer.from(t.signature, 'base64'))) throw new Error('the download is not signed by the publisher');
-  const dir = path.join(p.app, feed.version), tmp = dir + '.tmp';
+  if (!signed(bytes, t.signature)) throw new Error('the download is not signed by the publisher');
   fs.rmSync(tmp, {recursive: true, force: true});
   fs.mkdirSync(tmp, {recursive: true});
   fs.writeFileSync(tmp + '.tar.gz', bytes);

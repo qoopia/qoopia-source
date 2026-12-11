@@ -5,7 +5,7 @@ import path from 'node:path';
 import type {DB} from './db.ts';
 import {hex, mailHash, sha256, versionHash} from './hash.ts';
 import type {Agent, Who} from './agents.ts';
-import {addAgent, byKey, disable, find, rotateKey} from './agents.ts';
+import {addAgent, byKey, disable, find, mayManage, rotateKey} from './agents.ts';
 import {fail} from './errors.ts';
 import {metaGet, metaSet} from './db.ts';
 import {pairCode} from './status.ts';
@@ -94,21 +94,34 @@ export function usage(db: DB, days = 60) {
 
 
 const AGENT_OPS = new Set(['agents', 'agent.add', 'agent.disable', 'agent.rotate', 'agent.set']);
-/** POST /v1/admin and the CLI: the owner's procedures; the operator only manages agents and keys. */
+/** What a connection that may only read can still ask for. Everything else changes something or hands out keys. */
+const READ_OPS = new Set(['agents', 'usage', 'fsck', 'status', 'oauth.pending']);
+const ROLES = ['owner', 'operator', 'runtime', 'agent'];
+/** POST /v1/admin and the CLI: the owner's procedures; the operator only manages plain agents and runtimes of its
+ * own space (agents.ts mayManage) and never sees memory. */
 export async function adminOp(db: DB, who: Who, b: any) {
-  const op = String(b?.op ?? ''), me = who.agent;
-  if (me.role !== 'owner' && !(me.role === 'operator' && AGENT_OPS.has(op))) fail('FORBIDDEN', 'this is for the owner of the installation');
+  const op = String(b?.op ?? ''), me = who.agent, operator = me.role === 'operator';
+  if (me.role !== 'owner' && !(operator && AGENT_OPS.has(op))) fail('FORBIDDEN', 'this is for the owner of the installation');
+  if (who.scope !== 'write' && !READ_OPS.has(op)) fail('FORBIDDEN', 'this connection may only read; managing agents and keys needs write access');
   if (me.n === 0 && !(op === 'agent.add' && b.role === 'owner')) fail('FORBIDDEN', 'this installation has no owner yet: qoopia agent add <name> --role owner');
   /** An agent by name in the caller's space; the owner may also name one of another space (family spaces). */
-  const target = () => find(db, me.ws, String(b.name ?? '')) ?? (me.role === 'owner' ? anySpace(String(b.name ?? '')) : null)
-    ?? fail('NOT_FOUND', `no agent named ${JSON.stringify(b.name ?? '')}`);
+  const target = () => mayManage(db, me, find(db, me.ws, String(b.name ?? '')) ?? (me.role === 'owner' ? anySpace(String(b.name ?? '')) : null)
+    ?? fail('NOT_FOUND', `no agent named ${JSON.stringify(b.name ?? '')}`));
   const anySpace = (name: string) => {
     const rows = db.query('SELECT n FROM agent WHERE disabled IS NULL AND (name = ? COLLATE NOCASE OR id = ?)').all(name, name) as {n: number}[];
     return rows.length === 1 ? (db.query('SELECT * FROM agent WHERE n = ?').get(rows[0]!.n) as Agent) : null;
   };
+  /** The operator gives only the plain roles in its own space and never stewardship or review. */
+  const plainOnly = (role: unknown, ws: unknown) => {
+    if (role !== undefined && !ROLES.includes(String(role))) fail('INVALID_INPUT', 'role is owner, operator, runtime or agent');
+    if (operator && ((role !== undefined && role !== 'agent' && role !== 'runtime') || (ws !== undefined && ws !== me.ws) || b.steward || b.review))
+      fail('FORBIDDEN', 'the operator gives only the roles agent and runtime in its own space, without stewardship or review');
+  };
   switch (op) {
-    case 'agents': return db.query('SELECT id, name, ws, role, steward, review, (SELECT name FROM agent r WHERE r.n = agent.runtime) AS runtime, seen, waited, briefed, disabled FROM agent ORDER BY ws, name').all();
+    case 'agents': return db.query(`SELECT id, name, ws, role, steward, review, (SELECT name FROM agent r WHERE r.n = agent.runtime) AS runtime, seen, waited, briefed, disabled FROM agent
+      ${operator ? 'WHERE ws = ?' : ''} ORDER BY ws, name`).all(...(operator ? [me.ws] : []));
     case 'agent.add': {
+      plainOnly(b.role, b.ws);
       const runtime = b.runtime ? (find(db, me.ws, b.runtime) ?? fail('NOT_FOUND', 'no such runtime agent')).n : null;
       const r = addAgent(db, {name: String(b.name ?? ''), ws: b.ws ?? me.ws, role: b.role, steward: !!b.steward, review: !!b.review, runtime});
       return {id: r.agent.id, name: r.agent.name, key: r.key, note: 'the key is shown once'};
@@ -117,8 +130,8 @@ export async function adminOp(db: DB, who: Who, b: any) {
     case 'agent.rotate': return {key: rotateKey(db, target()), note: 'the old key works for 24 more hours'};
     case 'agent.set': {
       const a = target();
+      plainOnly(b.role, undefined);
       const runtime = b.runtime === null ? null : b.runtime ? (find(db, me.ws, b.runtime) ?? fail('NOT_FOUND', 'no such runtime agent')).n : a.runtime;
-      if (b.role && !['owner', 'operator', 'runtime', 'agent'].includes(b.role)) fail('INVALID_INPUT', 'role is owner, operator, runtime or agent');
       db.run('UPDATE agent SET role = ?, steward = ?, review = ?, runtime = ? WHERE n = ?',
         [b.role ?? a.role, b.steward === undefined ? a.steward : b.steward ? 1 : 0, b.review === undefined ? a.review : b.review ? 1 : 0, runtime, a.n]);
       return {ok: true};
@@ -130,7 +143,7 @@ export async function adminOp(db: DB, who: Who, b: any) {
     case 'snapshot': return snapshot(db, b.dir ?? path.join(config.dataDir, 'snapshots'), Number(b.keep ?? 7));
     case 'erase': return erase(db, String(b.ref ?? ''));
     case 'export': return exportSince(db, Number(b.seq ?? 0), Number(b.at ?? 0));
-    case 'oauth.pending': return pendingList();
+    case 'oauth.pending': return pendingList(db, me.ws);
     case 'oauth.approve': return approve(db, String(b.code ?? ''), me.ws, b.agent);
     case 'status': return status(db);
     case 'device.pair': return pairCode();

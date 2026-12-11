@@ -2,7 +2,7 @@
  * sandbox and a call from the ULUSSIA broker. Old names are aliases for 12 months after the public
  * release; names without a replacement answer REMOVED and say where their data went (plan §6А). */
 import type {DB} from './db.ts';
-import {type Who, addAgent, disable, find, names} from './agents.ts';
+import {type Who, addAgent, disable, find, mayManage, mustManage, mustUseMemory, mustWrite, names} from './agents.ts';
 import {QError, fail} from './errors.ts';
 import {normalize} from './input.ts';
 import {read, remember} from './notes.ts';
@@ -52,19 +52,24 @@ export const ALIASES: Record<string, [string, (a: Args) => Args]> = {
   proposal_decide: ['remember', a => ({id: a.id, meta: {status: a.decision ?? a.status, ...(a.note ? {decision: a.note} : {})}})],
   qoopia_protocol: ['brief', () => ({})], qoopia_capabilities: ['brief', () => ({})], qoopia_guide: ['brief', () => ({})], tool_search: ['brief', () => ({})],
 };
-/** Aliases that are not memory: the session journal and the operator's agent management. */
+/** Aliases that are not memory: the session journal and the operator's agent management. Each checks, like the
+ * verbs, that the connection may write and the caller may manage (a read-only token issues no keys). */
 const SPECIAL: Record<string, (db: DB, who: Who, a: Args) => unknown> = {
-  session_save: (db, who, a) => addTurns(db, who, {session: a.session_id ?? 'default', turns: [
+  session_save: (db, who, a) => { mustWrite(who); return addTurns(db, who, {session: a.session_id ?? 'default', turns: [
     ...(a.user ? [{uid: (a.message_id ?? Date.now()) + ':u', role: 'user', text: a.user}] : []),
     ...(a.assistant ? [{uid: (a.message_id ?? Date.now()) + ':a', role: 'assistant', text: a.assistant}] : []),
-    ...(a.content ? [{uid: a.message_id ?? String(Date.now()), role: a.role ?? 'user', text: a.content}] : [])]}),
+    ...(a.content ? [{uid: a.message_id ?? String(Date.now()), role: a.role ?? 'user', text: a.content}] : [])]}); },
   agent_session_close: () => ({ok: true, note: 'threads have no status in Qoopia 6; nothing to close'}),
-  agent_onboard: (db, who, a) => { admin(who); const r = addAgent(db, {name: a.name ?? a.agent_name, ws: who.agent.ws}); return {id: r.agent.id, name: r.agent.name, key: r.key}; },
+  agent_onboard: (db, who, a) => { mustManage(who); const r = addAgent(db, {name: a.name ?? a.agent_name, ws: who.agent.ws}); return {id: r.agent.id, name: r.agent.name, key: r.key}; },
   agent_list: (db, who) => ({agents: names(db, who.agent.ws)}),
-  agent_deactivate: (db, who, a) => { admin(who); const t = find(db, who.agent.ws, a.agent ?? a.name ?? a.id ?? ''); if (!t) fail('NOT_FOUND', 'no such agent'); disable(db, t!); return {ok: true}; },
-  agent_set_dreamer: (db, who, a) => { admin(who); const t = find(db, who.agent.ws, a.agent ?? a.name ?? ''); if (!t) fail('NOT_FOUND', 'no such agent'); db.run('UPDATE agent SET review = ? WHERE n = ?', [a.enabled === false ? 0 : 1, t!.n]); return {ok: true}; },
+  agent_deactivate: (db, who, a) => { mustManage(who); disable(db, mayManage(db, who.agent, agentOf(db, who, a.agent ?? a.name ?? a.id))); return {ok: true}; },
+  agent_set_dreamer: (db, who, a) => {
+    mustManage(who);
+    if (who.agent.role !== 'owner') fail('FORBIDDEN', 'the nightly review reads every session; only the owner turns it on');
+    db.run('UPDATE agent SET review = ? WHERE n = ?', [a.enabled === false ? 0 : 1, agentOf(db, who, a.agent ?? a.name).n]); return {ok: true};
+  },
 };
-const admin = (who: Who) => { if (who.agent.role !== 'owner' && who.agent.role !== 'operator') fail('FORBIDDEN', 'agent management is for the owner and the operator'); };
+const agentOf = (db: DB, who: Who, ref: unknown) => find(db, who.agent.ws, String(ref ?? '')) ?? fail('NOT_FOUND', 'no such agent');
 const FAMILIES: [string, string, string][] = [
   ['file_list file_get file_put', 'files', 'files left memory at the move to 6.0: they were written to the export-5/files folder beside memory.db, and the frozen 5.0 file keeps them'],
   ['skill_upsert skill_get skill_search skill_render_runbook skill_mark_tested skill_capture skill_draft_revise skill_compile skill_review skill_seal skill_session_open skill_session_get runtime_claim skill_run_authorize skill_observe skill_outcome skill_feedback skill_rate skill_loop operation_get', 'skills', 'skills are not part of Qoopia 6; their data stays in the frozen 5.0 file'],
@@ -95,6 +100,7 @@ export async function call(ctx: Ctx, name: string, raw: unknown): Promise<unknow
       args = Object.fromEntries(Object.entries(map((raw ?? {}) as Args)).filter(([, v]) => v !== undefined));
     }
     if (!VERBS.includes(op)) fail('NOT_FOUND', `no tool ${JSON.stringify(name)}; tools: ${VERBS.join(', ')}`, {tool: 'brief', arguments: {}});
+    mustUseMemory(who);
     const n = normalize(op, args);
     fixed = [...fixed, ...n.fixed]; ignored = n.ignored;
     const a = n.args as Args;

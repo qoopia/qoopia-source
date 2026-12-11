@@ -1,6 +1,8 @@
 /** OAuth 2.1 for chat connectors (plan §10): dynamic registration, authorization code with PKCE S256,
  * rotating refresh tokens, tokens stored as SHA-256 only (the 5.0.x formula, so live grants moved).
- * Consent is given only from the private side: `qoopia oauth approve <code>` or the owner's dashboard. */
+ * Consent is given only from the private side: `qoopia oauth approve <code>` or the owner's dashboard, always with
+ * the code the request page shows (whoever started the connection sees it; the dashboard does not), and the
+ * connection then acts as a new agent with the role `agent` — never as the owner or an agent it names itself. */
 import type {DB} from './db.ts';
 import {type Agent, type Who, addAgent, byN, find} from './agents.ts';
 import {fail} from './errors.ts';
@@ -45,8 +47,9 @@ export function authorize(db: DB, url: URL) {
     const p = pending.get(rid);
     if (!p || p.expires < Date.now()) return page('Qoopia', '<p>The request expired. Start the connection again.</p>');
     if (!p.grant) return page('Connect to Qoopia', `<meta http-equiv="refresh" content="2"><h2>Connect ${esc(p.name)} to Qoopia</h2>
-<p>The owner of this Qoopia approves the connection on their machine:</p><pre style="font-size:1.4rem;padding:1rem;background:#f3f3f3">qoopia oauth approve ${p.code}</pre>
-<p>or in the dashboard. This page continues by itself.</p>`);
+<p>It returns to <b>${esc(p.redirect)}</b> and acts as a new agent of its own (${esc(p.scope)}). The owner of this Qoopia approves it with this code
+on their machine:</p><pre style="font-size:1.4rem;padding:1rem;background:#f3f3f3">qoopia oauth approve ${p.code}</pre>
+<p>or by entering <b>${p.code}</b> in the dashboard, Connections. Approve only a connection you started yourself. This page continues by itself.</p>`);
     pending.delete(rid);
     const to = new URL(p.redirect);
     to.searchParams.set('code', p.grant);
@@ -64,19 +67,32 @@ export function authorize(db: DB, url: URL) {
   pending.set(id, {code, client: client.id, name: client.name, redirect, challenge: q.get('code_challenge')!, state: q.get('state') ?? '', scope: scopeOf(q.get('scope')), expires: Date.now() + TTL.request});
   return Response.redirect(`${url.pathname}?request=${id}`, 302);
 }
-export const pendingList = () => [...pending.values()].filter(p => !p.grant && p.expires > Date.now()).map(p => ({code: p.code, client: p.name, scope: p.scope}));
-/** The owner approves a waiting request; the connection acts as `agent` (by default one named after the client). */
+/** A name for the new agent of a connection: the client's name made safe, `-2`, `-3`… when it is taken. */
+export function agentNameFor(db: DB, ws: string, client: string) {
+  const base = client.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-+$/, '') || 'connector';
+  let name = base;
+  for (let i = 2; find(db, ws, name); i++) name = `${base}-${i}`;
+  return name;
+}
+/** Waiting requests as the owner sees them: who asks, where it returns, as whom it will act. The code is not here:
+ * it is on the request page, and approving needs it. */
+export const pendingList = (db: DB, ws: string) => [...pending.values()].filter(p => !p.grant && p.expires > Date.now())
+  .map(p => ({client: p.name, redirect_uri: p.redirect, scope: p.scope, acts_as: `new agent ${agentNameFor(db, ws, p.name)}`}));
+const norm = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** The owner approves a waiting request by its code. The connection acts as a new agent with the role `agent`;
+ * the owner may name it, or name an existing plain agent on purpose — never the owner, an operator or a runtime. */
 export function approve(db: DB, code: string, ws: string, agentName?: string) {
-  const p = [...pending.values()].find(x => x.code === code.toUpperCase() && !x.grant && x.expires > Date.now());
-  if (!p) fail('NOT_FOUND', 'no waiting request with this code (they last 15 minutes)');
-  const name = agentName ?? (p!.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'connector');
-  const agent: Agent = find(db, ws, name) ?? addAgent(db, {name, ws}).agent;
+  const p = [...pending.values()].find(x => norm(x.code) === norm(code) && norm(code).length === 6 && !x.grant && x.expires > Date.now());
+  if (!p) fail('NOT_FOUND', 'no waiting request with this code (they last 15 minutes); the code is on the page of the app that connects');
+  const named = typeof agentName === 'string' && agentName.trim() ? find(db, ws, agentName.trim()) : null;
+  if (named && named.role !== 'agent') fail('FORBIDDEN', `${named.name} is ${named.role === 'owner' ? 'the owner' : 'an ' + named.role}; a connection acts only as an agent with the role agent`);
+  const agent: Agent = named ?? addAgent(db, {name: typeof agentName === 'string' && agentName.trim() ? agentName.trim() : agentNameFor(db, ws, p!.name), ws}).agent;
   const grant = tok('qc_');
   db.run('INSERT INTO oauth_token(hash, kind, agent, client, scope, challenge, redirect_uri, expires) VALUES (?,?,?,?,?,?,?,?)',
     [h(grant), 'code', agent.n, p!.client, p!.scope, p!.challenge, p!.redirect, Date.now() + TTL.code]);
   db.run('UPDATE oauth_client SET approved = coalesce(approved, ?) WHERE id = ?', [Date.now(), p!.client]);
   p!.grant = grant;
-  return {agent: agent.name, client: p!.name, scope: p!.scope};
+  return {agent: agent.name, client: p!.name, redirect_uri: p!.redirect, scope: p!.scope, new_agent: !named};
 }
 
 function issue(db: DB, agent: number, client: string, scope: string, family: string) {

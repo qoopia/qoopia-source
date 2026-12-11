@@ -1,5 +1,5 @@
 /** The product version. One number for the core, the shell and the release. */
-export const VERSION = '6.0.0';
+export const VERSION = '6.0.1';
 /** The commit this build runs, stamped into release.json beside the program by the image or package build. */
 import fs from 'node:fs';
 import path from 'node:path';

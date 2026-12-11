@@ -6,7 +6,8 @@ import {generateKeyPairSync, sign} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {paths, setup, update} from '../../src/shell/package.ts';
+import {paths, releaseMessage, setup, update} from '../../src/shell/package.ts';
+import {VERSION} from '../../src/core/version.ts';
 import {dashboard} from '../../src/shell/dashboard.ts';
 import {fileHash} from '../../src/migrate/migrate5.ts';
 import {fixture5} from '../migrate/fixture5.ts';
@@ -32,8 +33,8 @@ test('setup moves a 5.0 installation and keeps its file frozen', async () => {
   const p = paths(root), db = new Database(p.db, {readonly: true});
   expect((db.query("SELECT count(*) AS c FROM agent WHERE role = 'owner'").get() as {c: number}).c).toBeGreaterThan(0);
   db.close();
-  expect(fs.readlinkSync(path.join(p.app, 'current'))).toBe('6.0.0');
-  expect(JSON.parse(fs.readFileSync(p.settings, 'utf8'))).toMatchObject({frozen5: old, installed: '6.0.0'});
+  expect(fs.readlinkSync(path.join(p.app, 'current'))).toBe(VERSION);
+  expect(JSON.parse(fs.readFileSync(p.settings, 'utf8'))).toMatchObject({frozen5: old, installed: VERSION});
   // Claude Code of the local 5.0 keeps its memory: hooks and MCP on this server, the same key; a far client stays as it was.
   expect(r.clients_moved).toEqual(['claude_code']);
   expect(fs.readFileSync(path.join(claude, 'settings.json'), 'utf8')).toContain(`'${path.join(p.app, 'current', 'qoopia')}' hook run`);
@@ -42,7 +43,7 @@ test('setup moves a 5.0 installation and keeps its file frozen', async () => {
   // Run again (an app update): the data stays, the program is put in place again, only two versions are kept.
   for (const v of ['5.9.8', '5.9.9']) fs.mkdirSync(path.join(p.app, v));
   expect(await setup({root, noService: true})).toMatchObject({ok: true, moved: null});
-  expect(fs.readdirSync(p.app).sort()).toEqual(['6.0.0', 'current']);
+  expect(fs.readdirSync(p.app).sort()).toEqual([VERSION, 'current']);
 }, 60_000);
 
 test('a Mac that used a 5.0 server opens that server\'s dashboard, with nothing set up here', async () => {
@@ -61,29 +62,66 @@ test('a fresh setup creates the owner and keeps the key private', async () => {
   expect(fs.statSync(r.owner_key_file).mode & 0o777).toBe(0o600);
 }, 60_000);
 
-test('an update installs only the publisher-signed download', async () => {
-  const root = path.join(dir, 'upd'), p = paths(root);
+const [major, minor, patch] = VERSION.split('.').map(Number), NEXT = `${major}.${minor}.${patch! + 1}`, LATER = `${major}.${minor}.${patch! + 2}`;
+/** A publisher key, a signed archive of version `v` and a feed server whose answer the test sets. */
+function release(name: string, v = NEXT) {
+  const keys = generateKeyPairSync('ed25519'), stage = path.join(dir, name, 'stage', `qoopia-${v}`), target = `${process.platform}-${process.arch}`;
+  fs.mkdirSync(stage, {recursive: true});
+  fs.writeFileSync(path.join(stage, 'qoopia'), `#!/bin/sh\necho ${v}\n`);
+  const archive = path.join(dir, name, 'b.tar.gz');
+  Bun.spawnSync(['tar', '-czf', archive, '-C', path.dirname(stage), `qoopia-${v}`]);
+  const bytes = fs.readFileSync(archive), sha256 = new Bun.CryptoHasher('sha256').update(bytes).digest('hex');
+  const sig = (m: Uint8Array | string) => sign(null, Buffer.from(m), keys.privateKey).toString('base64');
+  const entry = (version = v, t = target) => ({url: '', sha256, signature: sig(bytes), entry_signature: sig(releaseMessage(version, t, sha256))});
+  const s = {feed: {} as unknown, sig, entry, target, sha256, bytes, url: ''};
+  const srv = Bun.serve({port: 0, fetch: r => (new URL(r.url).pathname === '/feed' ? Response.json(s.feed) : new Response(bytes))});
+  s.url = `http://127.0.0.1:${srv.port}/b`;
+  const root = path.join(dir, name, 'root'), p = paths(root);
   fs.mkdirSync(p.data, {recursive: true});
   fs.mkdirSync(p.app, {recursive: true});
-  const keys = generateKeyPairSync('ed25519'), stage = path.join(dir, 'stage/qoopia-6.0.1');
-  fs.mkdirSync(stage, {recursive: true});
-  fs.writeFileSync(path.join(stage, 'qoopia'), '#!/bin/sh\necho 6.0.1\n');
-  Bun.spawnSync(['tar', '-czf', path.join(dir, 'b.tar.gz'), '-C', path.join(dir, 'stage'), 'qoopia-6.0.1']);
-  const bytes = fs.readFileSync(path.join(dir, 'b.tar.gz')), target = `${process.platform}-${process.arch}`;
-  const good = {url: '', sha256: new Bun.CryptoHasher('sha256').update(bytes).digest('hex'), signature: sign(null, bytes, keys.privateKey).toString('base64')};
-  let release = {version: '6.0.1', targets: {[target]: good}};
-  const srv = Bun.serve({port: 0, fetch: r => (new URL(r.url).pathname === '/feed' ? Response.json(release) : new Response(bytes))});
-  good.url = `http://127.0.0.1:${srv.port}/b`;
+  fs.writeFileSync(p.db, 'synthetic memory');
   fs.writeFileSync(p.settings, JSON.stringify({feed: `http://127.0.0.1:${srv.port}/feed`}));
   process.env.QOOPIA_PUBLISHER_KEY = keys.publicKey.export({type: 'spki', format: 'pem'}).toString();
+  return {...s, p, set: (version: string, targets: Record<string, object>) => { s.feed = {version, targets: Object.fromEntries(Object.entries(targets).map(([k, e]) => [k, {...e, url: s.url}]))}; },
+    stop: () => { srv.stop(true); delete process.env.QOOPIA_PUBLISHER_KEY; }};
+}
+
+test('an update installs only the publisher-signed download', async () => {
+  const r = release('upd');
   try {
-    expect(await update(p, false)).toMatchObject({latest: '6.0.1', update: true});
-    release = {version: '6.0.1', targets: {[target]: {...good, signature: sign(null, Buffer.from('other'), keys.privateKey).toString('base64')}}};
-    expect(update(p, true)).rejects.toThrow(/not signed/);
-    release = {version: '6.0.1', targets: {[target]: good}};
-    expect(await update(p, true)).toMatchObject({updated: true, current: '6.0.1'});
-    expect(fs.readFileSync(path.join(p.app, '6.0.1/qoopia'), 'utf8')).toContain('6.0.1');
-    release = {version: '5.0.25', targets: {}};
-    expect(await update(p, true)).toMatchObject({update: false});
-  } finally { srv.stop(true); delete process.env.QOOPIA_PUBLISHER_KEY; }
+    r.set(NEXT, {[r.target]: r.entry()});
+    expect(await update(r.p, false)).toMatchObject({latest: NEXT, update: true});
+    r.set(NEXT, {[r.target]: {...r.entry(), signature: r.sig('other')}});
+    await expect(update(r.p, true)).rejects.toThrow(/not signed/);
+    r.set(NEXT, {[r.target]: r.entry()});
+    expect(await update(r.p, true)).toMatchObject({updated: true, current: NEXT});
+    expect(fs.readFileSync(path.join(r.p.app, NEXT, 'qoopia'), 'utf8')).toContain(NEXT);
+    r.set('5.0.25', {});
+    expect(await update(r.p, true)).toMatchObject({update: false});
+  } finally { r.stop(); }
+});
+
+test('a forged feed: the version is no path, an old signed build is no "new" one, a 6.0.0-style entry is refused', async () => {
+  const r = release('forged', NEXT), memory = r.p.db;
+  try {
+    // 1. The version as a path out of app/ into the data folder (`<root>/6` holds memory.db): refused before any file is touched.
+    for (const version of [`${LATER}/../../6`, '../6', `${LATER}/x`, `${LATER}-rc`, ' ' + LATER, '07.0.0', '1e3.0.0']) {
+      r.set(version, {[r.target]: r.entry(version)});
+      await expect(update(r.p, true)).rejects.toThrow(/valid version/);
+      expect(fs.readFileSync(memory, 'utf8')).toBe('synthetic memory');
+    }
+    // 2. A genuine signed archive of NEXT relabelled as LATER: its archive signature and sha256 are right, the entry is not.
+    r.set(LATER, {[r.target]: r.entry(NEXT)});
+    await expect(update(r.p, true)).rejects.toThrow(/entry is not signed/);
+    // 3. The 6.0.0 feed format, without the whole-entry signature: 6.0.0 accepts it, this version does not.
+    r.set(LATER, {[r.target]: {...r.entry(LATER), entry_signature: undefined}});
+    await expect(update(r.p, true)).rejects.toThrow(/entry is not signed/);
+    // 4. An entry signed for another target.
+    r.set(LATER, {[r.target]: r.entry(LATER, 'darwin-arm64')});
+    await expect(update(r.p, true)).rejects.toThrow(/entry is not signed/);
+    // 5. Not newer than this version (a downgrade or the same): nothing to do.
+    for (const version of ['6.0.0', VERSION]) { r.set(version, {[r.target]: r.entry(version)}); expect(await update(r.p, true)).toMatchObject({update: false}); }
+    expect(fs.readdirSync(r.p.app)).toEqual([]);
+    expect(fs.readFileSync(memory, 'utf8')).toBe('synthetic memory');
+  } finally { r.stop(); }
 });

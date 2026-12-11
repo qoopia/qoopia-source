@@ -21,9 +21,9 @@ COPY --from=verify /tmp/prod/node_modules ./node_modules
 COPY --from=verify /app/package.json ./package.json
 COPY --from=verify /app/src ./src
 COPY --from=verify /app/models ./models
-RUN echo "{\"version\":\"6.0.0\",\"sha\":\"${QOOPIA_GIT_SHA}\"}" > /app/release.json
+RUN echo "{\"version\":\"6.0.1\",\"sha\":\"${QOOPIA_GIT_SHA}\"}" > /app/release.json
 ENV QOOPIA_DATA_DIR=/data QOOPIA_HOST=0.0.0.0 QOOPIA_MODELS=/app/models QOOPIA_SOCKET=/data/qoopia.sock
-LABEL org.opencontainers.image.title="Qoopia" org.opencontainers.image.version="6.0.0" org.opencontainers.image.revision="${QOOPIA_GIT_SHA}" \
+LABEL org.opencontainers.image.title="Qoopia" org.opencontainers.image.version="6.0.1" org.opencontainers.image.revision="${QOOPIA_GIT_SHA}" \
   org.opencontainers.image.source="https://github.com/qoopia/qoopia-source" org.opencontainers.image.licenses="MIT"
 USER bun
 EXPOSE 3738 3739

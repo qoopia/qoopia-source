@@ -57,7 +57,25 @@ export function mayEdit(who: Agent, author: Agent) {
 }
 /** Owner, steward and reviewer read every session of their space (the nightly review reads them). */
 export const readsAllSessions = (a: Agent) => a.role === 'owner' || a.steward === 1 || a.review === 1;
-export const mustWrite = (who: Who) => {
-  if (who.scope !== 'write') fail('FORBIDDEN', 'this connection may only read; connect with write access to save or send');
+/** Memory and mail are not the operator's: it manages agents and keys only. */
+export const mustUseMemory = (who: Who) => {
   if (who.agent.role === 'operator') fail('FORBIDDEN', 'the operator role manages agents and keys and does not use memory');
 };
+export const mustWrite = (who: Who) => {
+  if (who.scope !== 'write') fail('FORBIDDEN', 'this connection may only read; connect with write access to save or send');
+  mustUseMemory(who);
+};
+/** Managing agents and keys: the owner or an operator, over a connection that may write. */
+export const mustManage = (who: Who) => {
+  if (who.scope !== 'write') fail('FORBIDDEN', 'this connection may only read; managing agents and keys needs write access');
+  if (who.agent.role !== 'owner' && who.agent.role !== 'operator') fail('FORBIDDEN', 'agent management is for the owner and the operator');
+};
+/** What an operator may manage: plain agents and runtimes of its own space, without stewardship or review, and
+ * not a runtime that wakes such an agent (its key acts for them). The owner manages every agent. */
+export function mayManage(db: DB, me: Agent, target: Agent) {
+  if (me.role === 'owner') return target;
+  const plain = me.role === 'operator' && target.ws === me.ws && (target.role === 'agent' || target.role === 'runtime') && !target.steward && !target.review
+    && !db.query("SELECT 1 FROM agent WHERE runtime = ? AND disabled IS NULL AND (role IN ('owner','operator') OR steward = 1 OR review = 1)").get(target.n);
+  if (!plain) fail('FORBIDDEN', 'the operator manages only plain agents and runtimes of its own space');
+  return target;
+}

@@ -1,10 +1,11 @@
 {
- "version": "6.0.0",
+ "version": "6.0.1",
  "targets": {
   "linux-x64": {
-   "url": "https://github.com/qoopia/qoopia-downloads/releases/download/v6.0.0/qoopia-6.0.0-linux-x64.tar.gz",
-   "sha256": "50717fb7b1e11937f860c2ae83bce76afaebaa1a2d1912770e553542a1336c18",
-   "signature": "AYNzPc6cxkNxyS6np4eWtJ+CLsyhrlq4/LPh/whJ7JbyzqE/IYi6BAKees5vsssqXIC1ouOrDojpudmIGMlgAg=="
+   "url": "https://github.com/qoopia/qoopia-downloads/releases/download/v6.0.1/qoopia-6.0.1-linux-x64.tar.gz",
+   "sha256": "c29eba9076a4ddba29ccede18ec968c5cf576afa0e2baf959d8471357097bad7",
+   "signature": "JBXqnly+OvVVL1DwHUytMXlLzciQ0TNAJylLsdO/wWK4Y6HRUOs38Wx7ZrKYmmHu9UVJJxb4MdljYRdTNBW4Dg==",
+   "entry_signature": "XItBSS78Tr3Vj/w7q6G8gHsow0OXMUEzSl5bkMeKMLQjBJyM0KvXKViRUNVd4yP29/3kipJF7aB4iwO6UnAzDA=="
   }
  }
 }

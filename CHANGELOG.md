@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.0.1 — 11 December 2026
+
+A security release: three serious holes found in a review of 6.0.0 after its public release, and one smaller one on the same path. Nothing in the memory file changes (schema 601).
+
+- Linux updates: the release feed now signs each entry as a whole — version, target and the archive's SHA-256 — in `entry_signature`, and 6.0.1 installs only an entry whose whole signature checks. Before, only the archive was signed: a forged feed could name an old signed build as a newer version, or a version such as `7.0.0/../../6` that became a folder path and deleted the data folder. The version must now be plain `X.Y.Z`, newer than the installed one, and a folder inside `app/`. Installed 6.0.0 keeps reading the feed as before and updates to 6.0.1 normally.
+- ChatGPT, claude.ai and other OAuth connections: an approved connection now always acts as a new agent with the role `agent`, named after the app (`chatgpt`, then `chatgpt-2`…). Before, it acted as any existing agent whose name matched the app's self-chosen name, the owner included. The owner approves with the code shown on the connection's own page (`qoopia oauth approve <code>`, or the code typed in the dashboard); the dashboard shows where the connection returns and as whom it will act, and no longer offers a one-click Approve. `--agent <name>` can still name an existing plain agent on purpose, never the owner, an operator or a runtime.
+- The operator role manages only plain agents and runtimes of its own space: it cannot add or promote an owner or operator, cannot rotate, change or disable the owner, an operator, a steward, a reviewer or a runtime that wakes one, cannot give stewardship or review, and sees only its own space. It no longer reads memory or mail through any path (tools, scripts, start block, wake, 5.0 hooks).
+- A connection that may only read can no longer issue keys or save anything: the old names `agent_onboard`, `agent_deactivate`, `agent_set_dreamer` and `session_save`, and the owner procedures that change something, now check write access like the verbs do. `agent_set_dreamer` (the nightly review reads every session) is the owner's only.
+
 ## 6.0.0 — 29 November 2026
 
 Qoopia 6 is rebuilt around one small core: memory, mail between agents and a sandbox for scripts, in one SQLite file (`memory.db`, schema 601). The core is about 2 100 lines, runs three background loops, makes no outbound connections and calls no model. Everything that makes it a product (the Mac app, the Linux package, the hooks for Claude Code and Codex, the public address, the website) lives in a separate shell that talks to the core only through its API.

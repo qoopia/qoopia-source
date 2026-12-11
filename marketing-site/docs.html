@@ -46,7 +46,7 @@
 </div>
 <main id="main-content" tabindex="-1" class="wrap doc">
 <h1>Install. Connect.<br/>Continue.</h1>
-<p>Qoopia is memory and mail for AI agents: one small service on your Mac or your Linux server, one SQLite file and one dashboard. This guide covers Qoopia 6.0.0.</p>
+<p>Qoopia is memory and mail for AI agents: one small service on your Mac or your Linux server, one SQLite file and one dashboard. This guide covers Qoopia 6.0.1.</p>
 <p class="notice">Signed packages exist for Apple silicon Macs with macOS 15 or newer and for Linux x64 with glibc 2.34 or newer. Windows and Intel Macs are not supported. <a href="/#download">Download Qoopia.</a></p>
 <nav aria-label="On this page">
 <a href="#install">Install</a> · <a href="#connect">Connect</a> · <a href="#phone">Phone</a> · <a href="#dashboard">Dashboard</a> · <a href="#mcp">For agents</a> · <a href="#moving">Moving from 5.0</a> · <a href="#privacy">Privacy</a> · <a href="#troubleshoot">Troubleshooting</a>
@@ -56,7 +56,7 @@
 <h2 id="install">1. Install Qoopia</h2>
 <h3>Mac · Apple silicon</h3>
 <ol>
-<li><a href="/download/mac">Download the DMG</a> (qoopia-6.0.0-darwin-arm64.dmg).</li>
+<li><a href="/download/mac">Download the DMG</a> (qoopia-6.0.1-darwin-arm64.dmg).</li>
 <li>Open it, move Qoopia to Applications and open Qoopia from there.</li>
 <li>The first start sets Qoopia up on this Mac, or moves your Qoopia 5.0 with all its memory. It takes up to a minute, then the window shows your dashboard.</li>
 </ol>
@@ -71,8 +71,8 @@
 </ul>
 <h3 id="linux">Linux · x64, glibc 2.34+</h3>
 <p>Unpack the package and run setup as your normal user, not as root:</p>
-<pre aria-label="Installation commands" tabindex="0"><code>tar -xzf qoopia-6.0.0-linux-x64.tar.gz
-cd qoopia-6.0.0
+<pre aria-label="Installation commands" tabindex="0"><code>tar -xzf qoopia-6.0.1-linux-x64.tar.gz
+cd qoopia-6.0.1
 ./qoopia setup</code></pre>
 <p>Setup moves a Qoopia 5.0 installation of this user (its file stays untouched beside the new one), or starts a new one and writes the owner’s key to the data folder (owner.key, readable by you only). It installs a systemd user service: the server and one daily job that takes a snapshot and checks for updates.</p>
 <p>On a server without a desktop login, also run <code>loginctl enable-linger $USER</code> so the service starts after a reboot. Open the dashboard with <code>./qoopia open</code>. Without a browser on that computer, <code>./qoopia open --no-browser</code> prints the address and a one-time sign-in link that works for ten minutes.</p>
@@ -90,7 +90,7 @@ cd qoopia-6.0.0
 <ol>
 <li>Turn on the public address: <strong>Public Address</strong> in the Qoopia menu on a Mac, or <code>./qoopia tunnel on</code>. Your installation gets an address like <code>https://c-&lt;id&gt;.qoopia.ai</code>, served through Cloudflare.</li>
 <li>Add <code>https://c-&lt;id&gt;.qoopia.ai/mcp</code> as a custom connector in ChatGPT or claude.ai. Your account there must allow custom connectors.</li>
-<li>Approve the connection in the dashboard, <strong>Connections</strong>. The connect page also shows a code for <code>./qoopia oauth approve &lt;code&gt;</code>.</li>
+<li>Approve the connection with the code shown on its connect page: type it in the dashboard, <strong>Connections</strong>, or run <code>./qoopia oauth approve &lt;code&gt;</code>. Connections shows where the connection returns and that it will act as a new agent of its own.</li>
 </ol>
 <p>No account is needed. The address is tied to a key made on your computer: turning it off gives it back, and turning it on again brings the same address. The computer must be on and online for these clients to reach it.</p>
 <h3>Other MCP clients</h3>
@@ -154,8 +154,8 @@ return items.filter(n =&gt; /deadline/i.test(n.text)).map(n =&gt; ({id: n.id, te
 
 <h2 id="moving">6. Moving from Qoopia 5.0</h2>
 <ul>
-<li><strong>Mac:</strong> Qoopia 5.0.25 updates itself to 6.0.0. The first start of 6.0 moves the installation: notes and rules, letters, sessions, agents with their keys and approved connections. Claude Code and Codex that were connected to the local 5.0 move to 6.0 with the same keys.</li>
-<li><strong>Linux:</strong> the 5.0 updater does not take 6.x. Download qoopia-6.0.0-linux-x64.tar.gz, unpack it and run <code>./qoopia setup</code>: it stops the 5.0 service and moves the installation.</li>
+<li><strong>Mac:</strong> Qoopia 5.0.25 updates itself to 6.0. The first start of 6.0 moves the installation: notes and rules, letters, sessions, agents with their keys and approved connections. Claude Code and Codex that were connected to the local 5.0 move to 6.0 with the same keys.</li>
+<li><strong>Linux:</strong> the 5.0 updater does not take 6.x. Download qoopia-6.0.1-linux-x64.tar.gz, unpack it and run <code>./qoopia setup</code>: it stops the 5.0 service and moves the installation.</li>
 <li>The 5.0 file is never changed. It stays frozen beside the new one for 90 days, and Qoopia does not delete it.</li>
 <li>What 6.0 does not keep (files in memory, skills and other data of removed tools) is written to <code>export-5</code> beside memory.db: <code>~/Library/Application Support/Qoopia/6/export-5</code> on a Mac, <code>~/.local/share/qoopia/6/export-5</code> on Linux.</li>
 <li>A move that does not pass its checks changes nothing: Qoopia 5.0 keeps working on its file and says so. The Mac app opens 5.0 again.</li>

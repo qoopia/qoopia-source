@@ -1,5 +1,5 @@
 /profile https://auth.qoopia.ai/profile 302
-/download/mac https://github.com/qoopia/qoopia-downloads/releases/download/v6.0.0/qoopia-6.0.0-darwin-arm64.dmg 302
-/download/linux https://github.com/qoopia/qoopia-downloads/releases/download/v6.0.0/qoopia-6.0.0-linux-x64.tar.gz 302
+/download/mac https://github.com/qoopia/qoopia-downloads/releases/download/v6.0.1/qoopia-6.0.1-darwin-arm64.dmg 302
+/download/linux https://github.com/qoopia/qoopia-downloads/releases/download/v6.0.1/qoopia-6.0.1-linux-x64.tar.gz 302
 /understand-ru /ru/understand 301
 /favicon.ico /brand/graphite/favicon.svg 301

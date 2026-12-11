@@ -11,6 +11,7 @@ import {payload, push, route} from '../../src/shell/wake.ts';
 import {install, runHook, turnsOf} from '../../src/shell/hook.ts';
 import {admin, paths} from '../../src/shell/package.ts';
 import {fresh} from '../core/helpers.ts';
+import {VERSION} from '../../src/core/version.ts';
 
 const f = fresh();
 let server: ReturnType<typeof Bun.serve>, url = '';
@@ -81,7 +82,7 @@ describe('qoopia open on another machine', () => {
       const p = paths(path.join(f.dir, 'panel'));
       fs.mkdirSync(p.data, {recursive: true});
       fs.writeFileSync(p.remote, JSON.stringify({url: `http://127.0.0.1:${priv.port}/`, key: f.keys.owner}));
-      expect(await admin(p, {op: 'status'})).toMatchObject({version: '6.0.0'});
+      expect(await admin(p, {op: 'status'})).toMatchObject({version: VERSION});
       expect((await admin(p, {op: 'agents'}) as {name: string}[]).map(a => a.name)).toContain('tim');
       fs.writeFileSync(p.remote, JSON.stringify({url: `http://127.0.0.1:${priv.port}`, key: f.keys.tim}));
       expect(await admin(p, {op: 'status'})).toMatchObject({error: 'FORBIDDEN'});

@@ -1,13 +1,14 @@
 /** Builds the downloadable package for one target (stages: assemble, then seal; a Mac build is code-signed
  * and notarized between them, on the Mac): the compiled `qoopia` (core, shell, executor and the
  * embedding worker in one binary), the model, notices, a manifest of every file's SHA-256 signed with
- * Ed25519, and the archive with its release entry. Signing: --publisher <signer command> with
+ * Ed25519, and the archive with its release entry (archive and whole-entry signatures, see releaseMessage). Signing: --publisher <signer command> with
  * --public-key <pem>, or --fixture (a throw-away key; never for release).
  *   bun scripts/build-package.ts --target linux-x64|darwin-arm64 --out <new dir> (--fixture | --publisher <cmd> --public-key <pem>) */
 import {generateKeyPairSync, sign} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import pkg from '../package.json';
+import {releaseMessage} from '../src/shell/package.ts';
 
 const args = process.argv.slice(2), opt = (n: string) => { const i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : undefined; };
 const target = opt('target') ?? 'linux-x64', out = path.resolve(opt('out') ?? ''), stage = opt('stage') ?? 'all';
@@ -70,7 +71,9 @@ fs.writeFileSync(path.join(dir, 'manifest.sig'), signBytes(Buffer.from(manifest)
 const archive = path.join(out, `qoopia-${pkg.version}-${target}.tar.gz`);
 if (Bun.spawnSync(['tar', '-czf', archive, '-C', out, `qoopia-${pkg.version}`]).exitCode !== 0) throw new Error('tar failed');
 const bytes = fs.readFileSync(archive);
-const entry = {sha256: sha(bytes), signature: signBytes(bytes), size: bytes.length};
+const digest = sha(bytes);
+// `signature` (the archive) is what 6.0.0 checks; `entry_signature` (version, target and digest together) is what 6.0.1+ require.
+const entry = {sha256: digest, signature: signBytes(bytes), entry_signature: signBytes(Buffer.from(releaseMessage(pkg.version, target, digest))), size: bytes.length};
 fs.writeFileSync(path.join(out, `release-${target}.json`), JSON.stringify({version: pkg.version, target, ...entry}, null, 1));
 console.log(JSON.stringify({target, version: pkg.version, build_sha: git, archive, bytes: bytes.length, binary: fs.statSync(path.join(dir, 'qoopia')).size, signing: fixture ? 'fixture' : 'publisher'}));
 }
